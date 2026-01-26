@@ -94,13 +94,40 @@ class PosteTracker:
             # Mimic human delay
             await asyncio.sleep(random.uniform(1, 3))
 
-            # Input field
+            # Handle Cookie Banner (if present)
+            cookie_selector = selectors.get("cookie_accept")
+            if cookie_selector:
+                try:
+                    # Short timeout check for banner (2s is enough usually)
+                    logger.info("Checking for cookie banner...")
+                    await self.page.wait_for_selector(cookie_selector, state="visible", timeout=2000)
+                    logger.info("Cookie banner found. Clicking reject/accept...")
+                    await self.page.click(cookie_selector)
+                    await asyncio.sleep(1) # Wait for potential banner fade/reload
+                except TimeoutError:
+                    logger.info("No cookie banner detected (continuing).")
+                except Exception as e:
+                    logger.warning(f"Note: Cookie interaction skipped: {e}")
+
+            # Input field - Retry logic
             logger.info("Entering tracking code...")
             input_selector = selectors["input_field"]
-            await self.page.wait_for_selector(input_selector, state="visible")
-            await self.page.fill(input_selector, tracking_code)
             
-            await asyncio.sleep(random.uniform(0.5, 1.5))
+            # Ensure input is ready
+            await self.page.wait_for_selector(input_selector, state="visible", timeout=10000)
+            
+            # Focus and Type (more reliable than fill on some SPAs)
+            await self.page.click(input_selector)
+            await self.page.fill(input_selector, "") # Clear first
+            await self.page.type(input_selector, tracking_code, delay=100) # Human-like typing
+            
+            # Verify input value
+            input_value = await self.page.input_value(input_selector)
+            if not input_value:
+                 logger.warning("Input field was empty. Retrying entry...")
+                 await self.page.fill(input_selector, tracking_code)
+
+            await asyncio.sleep(0.5)
 
             # Search button
             logger.info("Clicking search...")
