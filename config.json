@@ -3,7 +3,7 @@
     "selectors": {
         "input_field": "input#search",
         "search_button": "button[title='Avvia la ricerca'], button.btn-cta",
-        "result_container": "div.stato-spedizione, .timeline-wrapper, div[class*='stato']",
+        "result_container": "div.state-content, div.col-sm-9.mb-3, h2.text-left, .stato-spedizione",
         "error_message": ".error-message, .alert-danger"
     },
     "timeouts": {
