@@ -1,0 +1,15 @@
+{
+    "url": "https://www.poste.it/cerca/index.html",
+    "selectors": {
+        "input_field": "input#cercaSpedizioni, input[placeholder*='spedizione']",
+        "search_button": "button.search-btn, button[class*='cerca']",
+        "result_container": ".result-container, .timeline-content, div[class*='stato']",
+        "error_message": ".error-message, .alert-danger"
+    },
+    "timeouts": {
+        "navigation": 30000,
+        "selector": 5000
+    },
+    "tor_proxy": "socks5://127.0.0.1:9050",
+    "user_agent_fallback": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+}

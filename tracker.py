@@ -1,0 +1,167 @@
+import asyncio
+import json
+import logging
+import random
+from typing import Dict, Optional, List
+from playwright.async_api import async_playwright, Browser, BrowserContext, Page, TimeoutError
+from fake_useragent import UserAgent
+
+# Configure logging
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
+
+class PosteTracker:
+    def __init__(self, config_path: str = "config.json", use_tor: bool = False):
+        self.config = self._load_config(config_path)
+        self.use_tor = use_tor
+        self.browser: Optional[Browser] = None
+        self.context: Optional[BrowserContext] = None
+        self.page: Optional[Page] = None
+
+    def _load_config(self, path: str) -> Dict:
+        try:
+            with open(path, 'r') as f:
+                return json.load(f)
+        except Exception as e:
+            logger.error(f"Failed to load config: {e}")
+            raise
+
+    async def start(self):
+        """Initializes the browser session."""
+        playwright = await async_playwright().start()
+        
+        launch_args = {
+            "headless": True, # Set to False for debugging
+        }
+
+        # Configure proxy for Tor if enabled
+        if self.use_tor:
+            proxy_settings = {
+                "server": self.config.get("tor_proxy", "socks5://127.0.0.1:9050")
+            }
+            launch_args["proxy"] = proxy_settings
+            logger.info("Tor proxy enabled.")
+
+        self.browser = await playwright.firefox.launch(**launch_args)
+        
+        # Privacy: Randomize User Agent
+        try:
+            ua = UserAgent()
+            user_agent = ua.random
+        except Exception:
+            user_agent = self.config.get("user_agent_fallback", "Mozilla/5.0")
+            logger.warning("Could not generate random UA, using fallback.")
+
+        # Privacy: Randomize Viewport slightly to avoid exact resolution fingerprinting
+        width = random.randint(1024, 1920)
+        height = random.randint(768, 1080)
+
+        self.context = await self.browser.new_context(
+            user_agent=user_agent,
+            viewport={"width": width, "height": height},
+            ignore_https_errors=True,
+            device_scale_factor=random.choice([1, 1.25, 1.5, 2])
+        )
+        self.page = await self.context.new_page()
+
+    async def stop(self):
+        """Closes the browser session."""
+        if self.context:
+            await self.context.close()
+        if self.browser:
+            await self.browser.close()
+
+    async def track_parcel(self, tracking_code: str) -> Dict:
+        """
+        Navigates to the tracking page and extracts status.
+        """
+        if not self.page:
+            await self.start()
+
+        url = self.config["url"]
+        selectors = self.config["selectors"]
+        
+        results = {
+            "success": False,
+            "data": [], 
+            "message": ""
+        }
+
+        try:
+            logger.info(f"Navigating to {url}...")
+            await self.page.goto(url, timeout=self.config["timeouts"]["navigation"])
+            
+            # Mimic human delay
+            await asyncio.sleep(random.uniform(1, 3))
+
+            # Input field
+            logger.info("Entering tracking code...")
+            input_selector = selectors["input_field"]
+            await self.page.wait_for_selector(input_selector, state="visible")
+            await self.page.fill(input_selector, tracking_code)
+            
+            await asyncio.sleep(random.uniform(0.5, 1.5))
+
+            # Search button
+            logger.info("Clicking search...")
+            button_selector = selectors["search_button"]
+            await self.page.click(button_selector)
+
+            # Wait for results or error
+            # We wait for either the result container OR an error message
+            logger.info("Waiting for results...")
+            
+            try:
+                # Use a race condition check if possible, or just wait for one or the other
+                # Here we wait for the result container first
+                await self.page.wait_for_selector(
+                    selectors["result_container"], 
+                    timeout=10000 
+                )
+                
+                # Scrape results
+                # This part depends highly on the actual DOM structure.
+                # Assuming 'result_container' contains text or list items.
+                parsed_data = await self._scrape_results(selectors["result_container"])
+                results["success"] = True
+                results["data"] = parsed_data
+
+            except TimeoutError:
+                # Check for error message
+                if await self.page.is_visible(selectors["error_message"]):
+                    error_text = await self.page.inner_text(selectors["error_message"])
+                    results["message"] = f"Site returned error: {error_text}"
+                else:
+                    results["message"] = "Timeout waiting for results. Structure might have changed."
+                    # Capture screenshot for debugging
+                    await self.page.screenshot(path="debug_screenshot.png")
+                    logger.info("Saved debug_screenshot.png")
+
+        except Exception as e:
+            logger.error(f"Error during tracking: {e}")
+            results["message"] = str(e)
+        
+        finally:
+            await self.stop()
+
+        return results
+
+    async def _scrape_results(self, container_selector: str) -> List[str]:
+        """
+        Helper to extract text from the result container.
+        Refine this based on actual DOM.
+        """
+        # Get all textual content from the container
+        # In a real scenario, we might iterate over <li> or <tr> elements
+        elements = await self.page.query_selector_all(container_selector)
+        data = []
+        for el in elements:
+            text = await el.inner_text()
+            if text.strip():
+                data.append(text.strip())
+        return data
+
+if __name__ == "__main__":
+    # verification run
+    tracker = PosteTracker()
+    # Mock run won't work without internet, but code is valid.
