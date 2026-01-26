@@ -116,23 +116,33 @@ class PosteTracker:
             # Ensure input is ready
             await self.page.wait_for_selector(input_selector, state="visible", timeout=10000)
             
-            # Focus and Type (more reliable than fill on some SPAs)
+            # Aggressive Input Entry
             await self.page.click(input_selector)
             await self.page.fill(input_selector, "") # Clear first
-            await self.page.type(input_selector, tracking_code, delay=100) # Human-like typing
+            await self.page.type(input_selector, tracking_code, delay=150) # Slower typing
+            await self.page.keyboard.press("Enter") # Natural submission
+            
+            # Wait a moment to see if it sticks or submits
+            await asyncio.sleep(1)
             
             # Verify input value
-            input_value = await self.page.input_value(input_selector)
-            if not input_value:
-                 logger.warning("Input field was empty. Retrying entry...")
+            final_val = await self.page.input_value(input_selector)
+            logger.info(f"Input value before search click: '{final_val}'")
+            
+            if not final_val:
+                 logger.warning("Input field cleared itself. Re-forcing value...")
                  await self.page.fill(input_selector, tracking_code)
-
-            await asyncio.sleep(0.5)
-
-            # Search button
-            logger.info("Clicking search...")
+                 await self.page.keyboard.press("Enter")
+            
+            # Search button (Click as backup to Enter)
+            logger.info("Clicking search (backup)...")
             button_selector = selectors["search_button"]
-            await self.page.click(button_selector)
+            
+            # Check if button is enabled/visible
+            if await self.page.is_visible(button_selector):
+                await self.page.click(button_selector)
+            else:
+                logger.warning("Search button not visible, relying on Enter key.")
 
             # Wait for results or error
             # We wait for either the result container OR an error message
