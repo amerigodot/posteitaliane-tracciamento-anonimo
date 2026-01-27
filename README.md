@@ -29,6 +29,34 @@
     playwright install firefox
     ```
 
+
+### Detailed Setup (macOS)
+
+#### 1. Install & Configure Tor
+To enable anonymous tracking, you must have Tor running as a background service.
+
+**Install via Homebrew:**
+```bash
+brew install tor
+brew services start tor
+```
+
+**Verify Port 9050:**
+Tor defaults to opening a SOCKS5 proxy on port `9050`. You can verify it's listening:
+```bash
+lsof -i :9050
+```
+*If you see `tor` in the COMMAND column, you are ready.*
+
+#### 2. Clear Trace
+To maintain local privacy, delete your terminal command history after use so the tracking code isn't saved in your shell logs.
+
+```bash
+history -c
+# Optional: Clear persistent history file
+# rm ~/.zsh_history 
+```
+
 ### Usage
 
 #### Basic Tracking
@@ -75,6 +103,34 @@ If Poste Italiane updates their website (e.g., changing HTML IDs or classes), th
     ```bash
     playwright install firefox
     ```
+
+
+### Configurazione Dettagliata (macOS)
+
+#### 1. Installare e Configurare Tor
+Per abilitare il tracciamento anonimo, Tor deve essere attivo in background.
+
+**Installare via Homebrew:**
+```bash
+brew install tor
+brew services start tor
+```
+
+**Verificare la Porta 9050:**
+Tor apre di default un proxy SOCKS5 sulla porta `9050`. Puoi verificare che sia in ascolto con:
+```bash
+lsof -i :9050
+```
+*Se vedi `tor` nella colonna COMMAND, sei pronto.*
+
+#### 2. Cancellare le Tracce
+Per mantenere la privacy locale, cancella la cronologia del terminale dopo l'uso, così il codice di tracciamento non rimane nei log.
+
+```bash
+history -c
+# Facoltativo: Cancella il file cronologia persistente
+# rm ~/.zsh_history 
+```
 
 ### Utilizzo
 
