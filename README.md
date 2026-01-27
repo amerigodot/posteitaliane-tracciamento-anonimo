@@ -67,9 +67,10 @@ lsof -i :9050
 To maintain local privacy, delete your terminal command history after use so the tracking code isn't saved in your shell logs.
 
 ```bash
-history -c
-# Optional: Clear persistent history file
-# rm ~/.zsh_history 
+# Clear the history file and current session
+echo "" > ~/.zsh_history && source ~/.zshrc
+# OR completely reset the shell state
+rm ~/.zsh_history && exec zsh
 ```
 
 ### Usage
@@ -157,9 +158,10 @@ lsof -i :9050
 Per mantenere la privacy locale, cancella la cronologia del terminale dopo l'uso, così il codice di tracciamento non rimane nei log.
 
 ```bash
-history -c
-# Facoltativo: Cancella il file cronologia persistente
-# rm ~/.zsh_history 
+# Pulisci il file cronologia e la sessione corrente
+echo "" > ~/.zsh_history && source ~/.zshrc
+# OPPURE resetta completamente lo stato della shell
+rm ~/.zsh_history && exec zsh
 ```
 
 ### Utilizzo
