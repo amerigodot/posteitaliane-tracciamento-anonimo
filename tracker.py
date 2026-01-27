@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 import random
-import time
+import datetime
 from typing import Dict, Optional, List
 from playwright.async_api import async_playwright, Browser, BrowserContext, Page, TimeoutError
 from fake_useragent import UserAgent
@@ -86,10 +86,8 @@ class PosteTracker:
             "success": False,
             "data": [], 
             "message": "",
-            "execution_time": 0.0
+            "retrieval_date": None
         }
-
-        start_time = time.time()
 
         try:
             logger.info(f"Navigating to {url}...")
@@ -166,7 +164,7 @@ class PosteTracker:
                 parsed_data = await self._scrape_results(selectors["result_container"])
                 results["success"] = True
                 results["data"] = parsed_data
-                results["execution_time"] = time.time() - start_time
+                results["retrieval_date"] = datetime.date.today().strftime("%Y-%m-%d")
 
             except TimeoutError:
                 # Check for error message

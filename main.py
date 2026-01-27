@@ -36,7 +36,7 @@ async def run_tracker(code, use_tor):
         result = await tracker.track_parcel(code)
 
     if result["success"]:
-        console.print(f"[bold green]✓ Tracking Successful[/bold green] [dim]({result['execution_time']:.2f}s)[/dim]")
+        console.print(f"[bold green]✓ Tracking Successful[/bold green] [dim]({result['retrieval_date']})[/dim]")
         
         table = Table(show_header=True, header_style="bold magenta")
         table.add_column("Details", style="dim")
