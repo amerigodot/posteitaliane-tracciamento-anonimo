@@ -5,7 +5,12 @@
         "search_button": "button[title='Avvia la ricerca'], button.btn-cta",
         "result_container": "div.state-content, div.col-sm-9.mb-3, h2.text-left, .stato-spedizione",
         "error_message": ".error-message, .alert-danger",
-        "cookie_accept": "#onetrust-reject-all-handler, button:has-text('Non accetto')"
+        "cookie_accept": "#onetrust-reject-all-handler, button:has-text('Non accetto')",
+        "history_container": "ol.steps-vertical",
+        "history_row": "li.timeline-item, li",
+        "date": ".step-detail, .date",
+        "status": ".step-desc, .status",
+        "location": ".step-content-wrap a, .location"
     },
     "timeouts": {
         "navigation": 30000,

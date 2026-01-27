@@ -188,17 +188,53 @@ class PosteTracker:
 
     async def _scrape_results(self, container_selector: str) -> List[str]:
         """
-        Helper to extract text from the result container.
-        Refine this based on actual DOM.
+        Scrapes detailed shipment history from the vertical timeline.
         """
-        # Get all textual content from the container
-        # In a real scenario, we might iterate over <li> or <tr> elements
-        elements = await self.page.query_selector_all(container_selector)
+        selectors = self.config["selectors"]
         data = []
-        for el in elements:
-            text = await el.inner_text()
-            if text.strip():
-                data.append(text.strip())
+        
+        # Try to find the detailed history container
+        history_container = await self.page.query_selector(selectors.get("history_container", "ol.steps-vertical"))
+        
+        if history_container:
+            logger.info("Found detailed history timeline.")
+            rows = await history_container.query_selector_all(selectors.get("history_row", "li"))
+            
+            for row in rows:
+                item = {}
+                
+                # Extract Status
+                status_el = await row.query_selector(selectors.get("status", ".step-desc"))
+                if status_el:
+                    item["status"] = (await status_el.inner_text()).strip().replace('\n', ' ')
+                
+                # Extract Date/Time
+                date_el = await row.query_selector(selectors.get("date", ".step-detail"))
+                if date_el:
+                    raw_date = (await date_el.inner_text()).strip()
+                    item["date"] = raw_date
+                
+                # Extract Location
+                loc_el = await row.query_selector(selectors.get("location", ".location"))
+                if loc_el:
+                    item["location"] = (await loc_el.inner_text()).strip()
+                
+                if item:
+                    # Format as a string for the CLI table
+                    entry = f"{item.get('date', 'Unknown Date')} | {item.get('status', 'Unknown Status')}"
+                    if "location" in item:
+                        entry += f" | {item['location']}"
+                    data.append(entry)
+                    
+        # Fallback to simple container text if complex scraping fails
+        if not data:
+            logger.info("Detailed history not found, falling back to simple text extraction.")
+            elements = await self.page.query_selector_all(container_selector)
+            for el in elements:
+                text = await el.inner_text()
+                if text.strip():
+                    data.append(text.strip())
+                    
         return data
 
 if __name__ == "__main__":
