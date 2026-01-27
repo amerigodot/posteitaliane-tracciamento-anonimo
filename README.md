@@ -38,7 +38,22 @@ To enable anonymous tracking, you must have Tor running as a background service.
 **Install via Homebrew:**
 ```bash
 brew install tor
-brew services start tor
+```
+
+**Configure Port:**
+Ensure Tor is listening on port 9050. Edit the configuration file:
+```bash
+# Intel Mac
+nano /usr/local/etc/tor/torcc
+# Apple Silicon (M1/M2/M3)
+nano /opt/homebrew/etc/tor/torcc
+```
+Add or uncomment:
+`SocksPort 9050`
+
+Restart the service:
+```bash
+brew services restart tor
 ```
 
 **Verify Port 9050:**
@@ -113,7 +128,22 @@ Per abilitare il tracciamento anonimo, Tor deve essere attivo in background.
 **Installare via Homebrew:**
 ```bash
 brew install tor
-brew services start tor
+```
+
+**Configurare la Porta:**
+Assicurati che Tor sia in ascolto sulla porta 9050. Modifica il file di configurazione:
+```bash
+# Intel Mac
+nano /usr/local/etc/tor/torcc
+# Apple Silicon (M1/M2/M3)
+nano /opt/homebrew/etc/tor/torcc
+```
+Aggiungi o decommenta:
+`SocksPort 9050`
+
+Riavvia il servizio:
+```bash
+brew services restart tor
 ```
 
 **Verificare la Porta 9050:**
