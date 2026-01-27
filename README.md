@@ -68,9 +68,9 @@ To maintain local privacy, delete your terminal command history after use so the
 
 ```bash
 # Clear the history file and current session
-echo "" > ~/.zsh_history && source ~/.zshrc
-# OR completely reset the shell state
-rm ~/.zsh_history && exec zsh
+```bash
+# Purge the history for the current session (clean exit)
+history -p
 ```
 
 ### Usage
@@ -159,9 +159,9 @@ Per mantenere la privacy locale, cancella la cronologia del terminale dopo l'uso
 
 ```bash
 # Pulisci il file cronologia e la sessione corrente
-echo "" > ~/.zsh_history && source ~/.zshrc
-# OPPURE resetta completamente lo stato della shell
-rm ~/.zsh_history && exec zsh
+```bash
+# Epurare la cronologia della sessione corrente (uscita pulita)
+history -p
 ```
 
 ### Utilizzo
