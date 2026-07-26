@@ -6,7 +6,7 @@ from rich.table import Table
 from rich.panel import Panel
 from rich.text import Text
 from rich import print as rprint
-from tracker import PosteTracker
+from tracker import PosteTracker, InPostTracker
 
 console = Console()
 
@@ -24,11 +24,25 @@ def print_header():
     """
     console.print(Panel(header, border_style="green"))
 
-async def run_tracker(code, use_tor):
-    with console.status("[bold green]Initializing secure connection...[/bold green]", spinner="dots"):
-        tracker = PosteTracker(use_tor=use_tor)
+def detect_carrier(code: str) -> str:
+    clean_code = code.strip().replace(" ", "")
+    if len(clean_code) == 24 and clean_code.isdigit():
+        return "inpost"
+    return "poste"
+
+async def run_tracker(code, use_tor, carrier_option, config_path):
+    if carrier_option == "auto":
+        carrier = detect_carrier(code)
+    else:
+        carrier = carrier_option
+
+    with console.status(f"[bold green]Initializing secure connection for {carrier.upper()}...[/bold green]", spinner="dots"):
+        if carrier == "inpost":
+            tracker = InPostTracker(config_path=config_path, use_tor=use_tor)
+        else:
+            tracker = PosteTracker(config_path=config_path, use_tor=use_tor)
     
-    console.print(f"[bold cyan]Tracking Parcel:[/bold cyan] {code}")
+    console.print(f"[bold cyan]Tracking Parcel ({carrier.upper()}):[/bold cyan] {code}")
     if use_tor:
         console.print("[bold yellow]Routing through Tor network...[/bold yellow]")
     
@@ -54,17 +68,18 @@ async def run_tracker(code, use_tor):
         console.print("[dim]Check 'debug_screenshot.png' if available.[/dim]")
 
 def main():
-    parser = argparse.ArgumentParser(description="Poste Italiane Tracker (Privacy Focused)")
-    parser.add_argument("code", help="Tracking code (e.g., 123456789012)")
+    parser = argparse.ArgumentParser(description="Privacy-Preserving Parcel Tracker")
+    parser.add_argument("code", help="Tracking code (e.g., ZA123456789IT or 24-digit InPost code)")
     parser.add_argument("--tor", action="store_true", help="Route traffic through Tor (SOCKS5)")
     parser.add_argument("--config", default="config.json", help="Path to configuration file")
+    parser.add_argument("--carrier", choices=["auto", "poste", "inpost"], default="auto", help="Carrier service (default: auto)")
     
     args = parser.parse_args()
     
     print_header()
     
     try:
-        asyncio.run(run_tracker(args.code, args.tor))
+        asyncio.run(run_tracker(args.code, args.tor, args.carrier, args.config))
     except KeyboardInterrupt:
         console.print("\n[bold red]Aborted by user.[/bold red]")
     except Exception as e:

@@ -79,6 +79,14 @@ history -p
 ```bash
 python main.py <TRACKING_CODE>
 ```
+*Supports both Poste Italiane and InPost. The carrier is automatically detected based on the format (24-digit numeric code for InPost, otherwise Poste Italiane).*
+
+#### Explicit Carrier Selection
+You can force a specific carrier using the `--carrier` flag:
+```bash
+python main.py <TRACKING_CODE> --carrier inpost
+python main.py <TRACKING_CODE> --carrier poste
+```
 
 #### Anonymized Tracking (Requires Tor)
 Ensure Tor is running locally (default port 9050).
@@ -169,6 +177,14 @@ history -p
 #### Tracciamento Base
 ```bash
 python main.py <CODICE_TRACCIAMENTO>
+```
+*Supporta sia Poste Italiane che InPost. Il corriere viene rilevato automaticamente in base al formato (codice numerico a 24 cifre per InPost, altrimenti Poste Italiane).*
+
+#### Selezione Esplicita del Corriere
+Puoi forzare un corriere specifico utilizzando il flag `--carrier`:
+```bash
+python main.py <CODICE_TRACCIAMENTO> --carrier inpost
+python main.py <CODICE_TRACCIAMENTO> --carrier poste
 ```
 
 #### Tracciamento Anonimo (Richiede Tor)
