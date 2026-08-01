@@ -102,15 +102,10 @@ def main():
     
     print_header()
     
-    if args.web:
+    if args.web or not args.code:
         from server import run_server
-        run_server(port=args.port)
+        run_server(port=args.port, open_browser=True)
         sys.exit(0)
-
-    if not args.code:
-        console.print("[bold red]Error:[/bold red] Please provide a tracking code or use --web to launch the GUI dashboard.")
-        console.print("[dim]Example: poseidon AN660399285  OR  poseidon --web[/dim]")
-        sys.exit(1)
 
     try:
         asyncio.run(run_tracker(args.code, args.tor, args.carrier, args.config))

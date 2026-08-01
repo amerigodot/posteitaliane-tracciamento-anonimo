@@ -149,13 +149,25 @@ class PoseidonRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         sys.stderr.write("[%s] %s\n" % (self.log_date_time_string(), format % args))
 
-def run_server(host="127.0.0.1", port=8080):
+import threading
+import webbrowser
+import time
+
+def run_server(host="127.0.0.1", port=8080, open_browser=True):
     server_address = (host, port)
     httpd = HTTPServer(server_address, PoseidonRequestHandler)
+    url = f"http://{host}:{port}"
     print(f"\n=======================================================")
     print(f"🌊 POSEIDON Web Dashboard Active at:")
-    print(f"   http://{host}:{port}")
+    print(f"   {url}")
     print(f"=======================================================\n")
+    
+    if open_browser:
+        def _open():
+            time.sleep(0.6)
+            webbrowser.open(url)
+        threading.Thread(target=_open, daemon=True).start()
+
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
