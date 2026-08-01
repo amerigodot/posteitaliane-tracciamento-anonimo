@@ -23,18 +23,15 @@ from tracker import PosteTracker, InPostTracker, BRTTracker, GLSTracker
 console = Console()
 
 def print_header():
-    header = """
-    [bold green]
-    ██████╗  ██████╗ ███████╗███████╗██╗   ██╗██████╗ 
-    ██╔══██╗██╔═══██╗██╔════╝██╔════╝██║   ██║██╔══██╗
-    ██████╔╝██║   ██║███████╗█████╗  ██║   ██║██████╔╝
-    ██╔═══╝ ██║   ██║╚════██║██╔══╝  ██║   ██║██╔═══╝ 
-    ██║     ╚██████╔╝███████║██║     ╚██████╔╝██║     
-    ╚═╝      ╚═════╝ ╚══════╝╚═╝      ╚═════╝ ╚═╝     
-    [/bold green]
-    [italic white]Privacy-Preserving Parcel Tracker[/italic white]
-    """
-    console.print(Panel(header, border_style="green"))
+    header = r"""[bold cyan]
+  __________________    ____________________.___________   ________    _______   
+  \______   \_____  \  /   _____/\_   _____/|   \______ \  \_____  \   \      \  
+   |     ___//   |   \ \_____  \  |    __)_ |   ||    |  \  /   |   \  /   |   \ 
+   |    |   /    |    \/        \ |        \|   ||    `   \/    |    \/    |    \
+   |____|   \_______  /_______  //_______  /|___/_______  /\_______  /\____|__  /
+                    \/        \/         \/             \/         \/         \/ [/bold cyan]
+  [italic white]Privacy-Preserving Untraceable Parcel Tracker[/italic white]"""
+    console.print(Panel(header, border_style="cyan"))
 
 def detect_carrier(code: str) -> str:
     clean_code = code.strip().replace(" ", "")
