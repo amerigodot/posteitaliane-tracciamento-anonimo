@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Poseidon - Privacy-Preserving Parcel Tracker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-dark: #0A0E17;
+            --bg-card: #121824;
+            --bg-card-hover: #1A2332;
+            --border-color: #1E293B;
+            --accent-cyan: #00F2FE;
+            --accent-blue: #4FACFE;
+            --accent-purple: #7C3AED;
+            --text-main: #F8FAFC;
+            --text-muted: #94A3B8;
+            --success-green: #10B981;
+            --warning-gold: #F59E0B;
+            --danger-red: #EF4444;
+            --radius-lg: 16px;
+            --radius-md: 10px;
+            --radius-sm: 6px;
+            --shadow-glow: 0 0 25px rgba(0, 242, 254, 0.15);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 2rem 1rem;
+            background-image: 
+                radial-gradient(circle at 15% 20%, rgba(0, 242, 254, 0.05) 0%, transparent 40%),
+                radial-gradient(circle at 85% 80%, rgba(124, 58, 237, 0.05) 0%, transparent 40%);
+        }
+
+        .container {
+            width: 100%;
+            max-width: 900px;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        /* Header / Terminal Frame */
+        .terminal-header {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            overflow: hidden;
+            box-shadow: var(--shadow-glow);
+        }
+
+        .terminal-topbar {
+            background: #0F172A;
+            padding: 0.75rem 1.25rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .terminal-dots {
+            display: flex;
+            gap: 8px;
+        }
+
+        .dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+        .dot-red { background: #FF5F56; }
+        .dot-yellow { background: #FFBD2E; }
+        .dot-green { background: #27C93F; }
+
+        .terminal-title {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            letter-spacing: 0.05em;
+        }
+
+        .ascii-body {
+            padding: 1.5rem;
+            text-align: center;
+        }
+
+        .ascii-art {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem;
+            line-height: 1.15;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            display: inline-block;
+            text-shadow: 0 0 15px rgba(0, 242, 254, 0.3);
+            user-select: none;
+            overflow-x: auto;
+            max-width: 100%;
+        }
+
+        .sub-header {
+            margin-top: 0.75rem;
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+
+        .shield-icon {
+            color: var(--success-green);
+        }
+
+        /* Control Card */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 1.75rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.25rem;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .input-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        .tracking-input {
+            width: 100%;
+            background: #0B0F19;
+            border: 1.5px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 1rem 1.25rem;
+            padding-right: 120px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.1rem;
+            color: var(--text-main);
+            outline: none;
+            transition: all 0.2s ease;
+        }
+
+        .tracking-input:focus {
+            border-color: var(--accent-cyan);
+            box-shadow: 0 0 15px rgba(0, 242, 254, 0.2);
+        }
+
+        .carrier-badge {
+            position: absolute;
+            right: 12px;
+            background: rgba(124, 58, 237, 0.2);
+            border: 1px solid rgba(124, 58, 237, 0.4);
+            color: #A78BFA;
+            padding: 0.35rem 0.75rem;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            pointer-events: none;
+        }
+
+        .options-row {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
+            padding-top: 0.5rem;
+        }
+
+        .carrier-pills {
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+
+        .pill-btn {
+            background: #0B0F19;
+            border: 1px solid var(--border-color);
+            color: var(--text-muted);
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .pill-btn:hover {
+            border-color: var(--accent-cyan);
+            color: var(--text-main);
+        }
+
+        .pill-btn.active {
+            background: linear-gradient(135deg, rgba(0, 242, 254, 0.2), rgba(79, 172, 254, 0.2));
+            border-color: var(--accent-cyan);
+            color: var(--accent-cyan);
+            font-weight: 600;
+        }
+
+        /* Tor Toggle */
+        .tor-toggle-container {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 46px;
+            height: 24px;
+        }
+
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #1E293B;
+            transition: .3s;
+            border-radius: 24px;
+            border: 1px solid var(--border-color);
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 16px;
+            width: 16px;
+            left: 3px;
+            bottom: 3px;
+            background-color: var(--text-muted);
+            transition: .3s;
+            border-radius: 50%;
+        }
+
+        input:checked + .slider {
+            background-color: rgba(16, 185, 129, 0.2);
+            border-color: var(--success-green);
+        }
+
+        input:checked + .slider:before {
+            transform: translateX(22px);
+            background-color: var(--success-green);
+        }
+
+        .tor-label {
+            font-size: 0.85rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        input:checked ~ .tor-label {
+            color: var(--success-green);
+        }
+
+        /* Track Button */
+        .btn-track {
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+            border: none;
+            color: #0A0E17;
+            font-weight: 700;
+            font-size: 1rem;
+            padding: 1rem 2rem;
+            border-radius: var(--radius-md);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            box-shadow: 0 4px 15px rgba(0, 242, 254, 0.25);
+        }
+
+        .btn-track:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0, 242, 254, 0.4);
+        }
+
+        .btn-track:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* Tor Status Bar */
+        .tor-status-banner {
+            display: none;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+            border-radius: var(--radius-md);
+            padding: 0.75rem 1rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.82rem;
+            color: var(--success-green);
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        /* Results Display */
+        .result-container {
+            display: none;
+        }
+
+        .status-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid var(--border-color);
+            margin-bottom: 1.25rem;
+        }
+
+        .status-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .route-info {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            color: var(--accent-cyan);
+            background: rgba(0, 242, 254, 0.08);
+            padding: 0.4rem 0.8rem;
+            border-radius: var(--radius-sm);
+            border: 1px solid rgba(0, 242, 254, 0.2);
+        }
+
+        /* Timeline Stepper */
+        .timeline {
+            position: relative;
+            padding-left: 2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .timeline::before {
+            content: '';
+            position: absolute;
+            left: 7px;
+            top: 10px;
+            bottom: 10px;
+            width: 2px;
+            background: var(--border-color);
+        }
+
+        .timeline-item {
+            position: relative;
+        }
+
+        .timeline-dot {
+            position: absolute;
+            left: -2rem;
+            top: 4px;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--bg-dark);
+            border: 3px solid var(--accent-blue);
+            box-shadow: 0 0 10px rgba(79, 172, 254, 0.4);
+        }
+
+        .timeline-item:first-child .timeline-dot {
+            border-color: var(--success-green);
+            box-shadow: 0 0 12px rgba(16, 185, 129, 0.6);
+        }
+
+        .timeline-content {
+            background: #0B0F19;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 1rem 1.25rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+        }
+
+        .timeline-date {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.78rem;
+            color: var(--text-muted);
+        }
+
+        .timeline-desc {
+            font-size: 0.95rem;
+            font-weight: 500;
+            color: var(--text-main);
+        }
+
+        .timeline-loc {
+            font-size: 0.82rem;
+            color: var(--accent-blue);
+            display: flex;
+            align-items: center;
+            gap: 0.3rem;
+        }
+
+        /* Error Alert Box */
+        .error-box {
+            display: none;
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            border-radius: var(--radius-lg);
+            padding: 1.5rem;
+        }
+
+        .error-cat {
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 700;
+            color: var(--danger-red);
+            font-size: 1rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .error-msg {
+            font-size: 0.9rem;
+            color: #FCA5A5;
+            line-height: 1.5;
+        }
+
+        /* History Chips */
+        .history-section {
+            margin-top: 0.5rem;
+        }
+        .history-title {
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-muted);
+            margin-bottom: 0.5rem;
+        }
+        .history-chips {
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+        .history-chip {
+            background: #0B0F19;
+            border: 1px solid var(--border-color);
+            color: var(--text-muted);
+            padding: 0.3rem 0.75rem;
+            border-radius: var(--radius-sm);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.78rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .history-chip:hover {
+            border-color: var(--accent-cyan);
+            color: var(--accent-cyan);
+        }
+
+        /* Spinner */
+        .spinner {
+            width: 20px;
+            height: 20px;
+            border: 3px solid rgba(10, 14, 23, 0.3);
+            border-radius: 50%;
+            border-top-color: #0A0E17;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Terminal ASCII Header -->
+        <div class="terminal-header">
+            <div class="terminal-topbar">
+                <div class="terminal-dots">
+                    <div class="dot dot-red"></div>
+                    <div class="dot dot-yellow"></div>
+                    <div class="dot dot-green"></div>
+                </div>
+                <div class="terminal-title">POSEIDON v2.5 // PRIVACY TRACKER</div>
+                <div style="width: 52px;"></div>
+            </div>
+            <div class="ascii-body">
+                <pre class="ascii-art">
+ ██████╗ ██╗   ██╗██████╗ ███████╗██╗██████╗  ██████╗ ███╗   ██╗
+ ██╔══██╗██║   ██║██╔══██╗██╔════╝██║██╔══██╗██╔═══██╗████╗  ██║
+ ██████╔╝██║   ██║██████╔╝█████╗  ██║██║  ██║██║   ██║██╔██╗ ██║
+ ██╔═══╝ ██║   ██║██╔══██╗██╔══╝  ██║██║  ██║██║   ██║██║╚██╗██║
+ ██║     ╚██████╔╝██████╔╝███████╗██║██████╔╝╚██████╔╝██║ ╚████║
+ ╚═╝      ╚═════╝ ╚═════╝ ╚══════╝╚═╝╚═════╝  ╚═════╝ ╚═╝  ╚═══╝
+                </pre>
+                <div class="sub-header">
+                    <span class="shield-icon">🛡️</span> Untraceable Parcel Intelligence // Poste • InPost • BRT • GLS
+                </div>
+            </div>
+        </div>
+
+        <!-- Controls Card -->
+        <div class="card">
+            <div class="form-group">
+                <div class="input-wrapper">
+                    <input type="text" id="trackingCode" class="tracking-input" placeholder="Enter tracking number..." autocomplete="off">
+                    <span id="carrierBadge" class="carrier-badge">AUTO (POSTE)</span>
+                </div>
+            </div>
+
+            <div class="options-row">
+                <div class="carrier-pills">
+                    <button class="pill-btn active" data-carrier="auto">Auto</button>
+                    <button class="pill-btn" data-carrier="poste">Poste</button>
+                    <button class="pill-btn" data-carrier="inpost">InPost</button>
+                    <button class="pill-btn" data-carrier="brt">BRT</button>
+                    <button class="pill-btn" data-carrier="gls">GLS</button>
+                </div>
+
+                <label class="tor-toggle-container">
+                    <div class="switch">
+                        <input type="checkbox" id="torToggle">
+                        <span class="slider"></span>
+                    </div>
+                    <span class="tor-label">
+                        <span>🧅 Route via Tor</span>
+                    </span>
+                </label>
+            </div>
+
+            <button id="trackBtn" class="btn-track">
+                <span id="btnText">Track Package</span>
+                <div id="btnSpinner" class="spinner" style="display:none;"></div>
+            </button>
+
+            <!-- Tor Status Banner -->
+            <div id="torBanner" class="tor-status-banner">
+                <span id="torBannerText">✓ Tor Connection Verified! Exit Node IP: Checking...</span>
+            </div>
+
+            <!-- Recent History -->
+            <div class="history-section" id="historySection" style="display:none;">
+                <div class="history-title">Recent Searches</div>
+                <div class="history-chips" id="historyChips"></div>
+            </div>
+        </div>
+
+        <!-- Error Card -->
+        <div id="errorBox" class="error-box">
+            <div id="errorCat" class="error-cat">ERROR_CATEGORY</div>
+            <div id="errorMsg" class="error-msg">Detailed failure description...</div>
+        </div>
+
+        <!-- Results Card -->
+        <div id="resultCard" class="card result-container">
+            <div class="status-header">
+                <div class="status-title">
+                    <span id="statusIcon">📦</span>
+                    <span id="statusCarrier">GLS</span>
+                </div>
+                <div id="routeBadge" class="route-info">Route: Ancona -> Vicenza</div>
+            </div>
+
+            <div class="timeline" id="timelineList">
+                <!-- Timeline items rendered dynamically -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let selectedCarrier = 'auto';
+
+        const trackingInput = document.getElementById('trackingCode');
+        const carrierBadge = document.getElementById('carrierBadge');
+        const pillBtns = document.querySelectorAll('.pill-btn');
+        const torToggle = document.getElementById('torToggle');
+        const trackBtn = document.getElementById('trackBtn');
+        const btnText = document.getElementById('btnText');
+        const btnSpinner = document.getElementById('btnSpinner');
+        const torBanner = document.getElementById('torBanner');
+        const torBannerText = document.getElementById('torBannerText');
+        const errorBox = document.getElementById('errorBox');
+        const errorCat = document.getElementById('errorCat');
+        const errorMsg = document.getElementById('errorMsg');
+        const resultCard = document.getElementById('resultCard');
+        const statusCarrier = document.getElementById('statusCarrier');
+        const routeBadge = document.getElementById('routeBadge');
+        const timelineList = document.getElementById('timelineList');
+        const historySection = document.getElementById('historySection');
+        const historyChips = document.getElementById('historyChips');
+
+        // Auto carrier detection on typing
+        trackingInput.addEventListener('input', (e) => {
+            const val = e.target.value.trim();
+            if (selectedCarrier === 'auto') {
+                if (val.length === 24 && /^\d+$/.test(val)) {
+                    carrierBadge.textContent = 'DETECTED: INPOST';
+                } else if (val.length >= 12 && val.length <= 15 && /^\d+$/.test(val)) {
+                    carrierBadge.textContent = 'DETECTED: BRT';
+                } else if (/^[a-zA-Z]/.test(val) && !val.toUpperCase().endsWith('IT')) {
+                    carrierBadge.textContent = 'DETECTED: GLS';
+                } else {
+                    carrierBadge.textContent = 'DETECTED: POSTE';
+                }
+            }
+        });
+
+        // Pill button selection
+        pillBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                pillBtns.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                selectedCarrier = btn.dataset.carrier;
+                if (selectedCarrier === 'auto') {
+                    trackingInput.dispatchEvent(new Event('input'));
+                } else {
+                    carrierBadge.textContent = selectedCarrier.toUpperCase();
+                }
+            });
+        });
+
+        // Tracking action
+        trackBtn.addEventListener('click', async () => {
+            const code = trackingInput.value.trim();
+            if (!code) return;
+
+            // UI Loading state
+            trackBtn.disabled = true;
+            btnText.textContent = 'Tracking...';
+            btnSpinner.style.display = 'block';
+            errorBox.style.display = 'none';
+            resultCard.style.display = 'none';
+            torBanner.style.display = 'none';
+
+            saveHistory(code);
+
+            try {
+                const useTor = torToggle.checked;
+                const response = await fetch(`/api/track?code=${encodeURIComponent(code)}&carrier=${selectedCarrier}&tor=${useTor}`);
+                const data = await response.json();
+
+                if (data.tor_verified) {
+                    torBanner.style.display = 'flex';
+                    torBannerText.textContent = `✓ Tor Connection Verified! Exit Node IP: ${data.exit_ip}`;
+                }
+
+                if (data.success) {
+                    renderResults(data);
+                } else {
+                    renderError(data);
+                }
+            } catch (err) {
+                renderError({
+                    error_type: 'NETWORK_ERROR',
+                    message: `Server connection failed: ${err.message}`
+                });
+            } finally {
+                trackBtn.disabled = false;
+                btnText.textContent = 'Track Package';
+                btnSpinner.style.display = 'none';
+            }
+        });
+
+        function renderResults(data) {
+            resultCard.style.display = 'flex';
+            statusCarrier.textContent = `${data.carrier.toUpperCase()} Tracking`;
+            
+            // Render route if available in first data line
+            const firstLine = data.data[0] || '';
+            if (firstLine.startsWith('Route:')) {
+                routeBadge.textContent = firstLine;
+                routeBadge.style.display = 'block';
+            } else {
+                routeBadge.style.display = 'none';
+            }
+
+            timelineList.innerHTML = '';
+            const items = firstLine.startsWith('Route:') ? data.data.slice(1) : data.data;
+
+            items.forEach(item => {
+                const parts = item.split('|').map(s => s.trim());
+                const date = parts[0] || '';
+                const desc = parts[1] || item;
+                const loc = parts[2] || '';
+
+                const el = document.createElement('div');
+                el.className = 'timeline-item';
+                el.innerHTML = `
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-content">
+                        <div class="timeline-date">${escapeHtml(date)}</div>
+                        <div class="timeline-desc">${escapeHtml(desc)}</div>
+                        ${loc ? `<div class="timeline-loc">📍 ${escapeHtml(loc)}</div>` : ''}
+                    </div>
+                `;
+                timelineList.appendChild(el);
+            });
+        }
+
+        function renderError(data) {
+            errorBox.style.display = 'block';
+            errorCat.textContent = `CATEGORY: ${data.error_type || 'UNKNOWN_ERROR'}`;
+            errorMsg.textContent = data.message || 'Tracking failed.';
+        }
+
+        function saveHistory(code) {
+            let history = JSON.parse(localStorage.getItem('poseidon_history') || '[]');
+            if (!history.includes(code)) {
+                history.unshift(code);
+                if (history.length > 5) history.pop();
+                localStorage.setItem('poseidon_history', JSON.stringify(history));
+            }
+            renderHistory();
+        }
+
+        function renderHistory() {
+            let history = JSON.parse(localStorage.getItem('poseidon_history') || '[]');
+            if (history.length === 0) {
+                historySection.style.display = 'none';
+                return;
+            }
+            historySection.style.display = 'block';
+            historyChips.innerHTML = '';
+            history.forEach(code => {
+                const chip = document.createElement('div');
+                chip.className = 'history-chip';
+                chip.textContent = code;
+                chip.addEventListener('click', () => {
+                    trackingInput.value = code;
+                    trackingInput.dispatchEvent(new Event('input'));
+                });
+                historyChips.appendChild(chip);
+            });
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+        }
+
+        // Initialize history on load
+        renderHistory();
+    </script>
+</body>
+</html>

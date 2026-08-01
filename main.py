@@ -95,7 +95,9 @@ async def run_tracker(code, use_tor, carrier_option, config_path):
 
 def main():
     parser = argparse.ArgumentParser(description="Privacy-Preserving Parcel Tracker")
-    parser.add_argument("code", help="Tracking code (e.g., ZA123456789IT, InPost 24-digit, BRT 14-digit, or GLS code)")
+    parser.add_argument("code", nargs="?", default="", help="Tracking code (e.g., ZA123456789IT, InPost 24-digit, BRT 14-digit, or GLS code)")
+    parser.add_argument("--web", action="store_true", help="Launch interactive Web GUI Dashboard (http://127.0.0.1:8080)")
+    parser.add_argument("--port", type=int, default=8080, help="Port for Web GUI Dashboard (default: 8080)")
     parser.add_argument("--tor", action="store_true", help="Route traffic through Tor (SOCKS5)")
     parser.add_argument("--config", default="config.json", help="Path to configuration file")
     parser.add_argument("--carrier", choices=["auto", "poste", "inpost", "brt", "gls"], default="auto", help="Carrier service (default: auto)")
@@ -104,6 +106,16 @@ def main():
     
     print_header()
     
+    if args.web:
+        from server import run_server
+        run_server(port=args.port)
+        sys.exit(0)
+
+    if not args.code:
+        console.print("[bold red]Error:[/bold red] Please provide a tracking code or use --web to launch the GUI dashboard.")
+        console.print("[dim]Example: poseidon AN660399285  OR  poseidon --web[/dim]")
+        sys.exit(1)
+
     try:
         asyncio.run(run_tracker(args.code, args.tor, args.carrier, args.config))
     except KeyboardInterrupt:

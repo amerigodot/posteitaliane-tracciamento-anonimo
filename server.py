@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""
+Poseidon Web Server & Local Dashboard (`server.py`).
+Provides an interactive dark-mode Web UI with terminal ASCII header, multi-carrier auto-detection,
+Tor pre-flight exit node IP verification, and visual tracking stepper timeline.
+
+Usage:
+  python3 server.py [--port 8080] [--host 127.0.0.1]
+"""
+
+import os
+import sys
+import json
+import asyncio
+import argparse
+import urllib.parse
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from tracker import PosteTracker, InPostTracker, BRTTracker, GLSTracker, verify_tor_connection
+
+def detect_carrier(code: str) -> str:
+    clean_code = code.strip()
+    if len(clean_code) == 24 and clean_code.isdigit():
+        return "inpost"
+    elif 12 <= len(clean_code) <= 15 and clean_code.isdigit():
+        return "brt"
+    elif clean_code and clean_code[0].isalpha() and not clean_code.upper().endswith("IT"):
+        return "gls"
+    return "poste"
+
+class PoseidonRequestHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        parsed_url = urllib.parse.urlparse(self.path)
+        path = parsed_url.path
+        query = urllib.parse.parse_qs(parsed_url.query)
+
+        if path == "/" or path == "/index.html":
+            self.serve_index()
+        elif path == "/api/track":
+            self.handle_track_api(query)
+        elif path == "/api/health":
+            self.send_json({"status": "ok", "app": "Poseidon Privacy Tracker"})
+        else:
+            self.send_error(404, "File Not Found")
+
+    def serve_index(self):
+        index_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "index.html")
+        if os.path.exists(index_path):
+            with open(index_path, "rb") as f:
+                content = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+        else:
+            self.send_error(404, "web/index.html not found.")
+
+    def handle_track_api(self, query):
+        code = query.get("code", [""])[0].strip()
+        carrier_opt = query.get("carrier", ["auto"])[0].strip().lower()
+        use_tor = query.get("tor", ["false"])[0].lower() in ["true", "1", "yes"]
+
+        if not code:
+            self.send_json({"success": False, "error_type": "INVALID_INPUT", "message": "Tracking code parameter is missing."}, status=400)
+            return
+
+        carrier = detect_carrier(code) if carrier_opt == "auto" else carrier_opt
+
+        # Run async tracking in event loop
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            result = loop.run_until_complete(self._run_async_tracking(code, carrier, use_tor))
+            self.send_json(result)
+        except Exception as e:
+            self.send_json({"success": False, "error_type": "SERVER_ERROR", "message": str(e)}, status=500)
+        finally:
+            loop.close()
+
+    async def _run_async_tracking(self, code: str, carrier: str, use_tor: bool):
+        if carrier == "inpost":
+            tracker = InPostTracker(use_tor=use_tor)
+        elif carrier == "brt":
+            tracker = BRTTracker(use_tor=use_tor)
+        elif carrier == "gls":
+            tracker = GLSTracker(use_tor=use_tor)
+        else:
+            tracker = PosteTracker(use_tor=use_tor)
+
+        try:
+            await tracker.start()
+            
+            tor_verified = False
+            exit_ip = ""
+            if use_tor:
+                tor_verified, exit_ip, _ = await verify_tor_connection(tracker.context)
+
+            result = await tracker.track_parcel(code)
+            result["carrier"] = carrier
+            result["tor_verified"] = tor_verified
+            result["exit_ip"] = exit_ip
+            return result
+        finally:
+            await tracker.stop()
+
+    def send_json(self, data, status=200):
+        body = json.dumps(data).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        # Override to format log output cleanly
+        sys.stderr.write("[%s] %s\n" % (self.log_date_time_string(), format % args))
+
+def run_server(host="127.0.0.1", port=8080):
+    server_address = (host, port)
+    httpd = HTTPServer(server_address, PoseidonRequestHandler)
+    print(f"\n=======================================================")
+    print(f"🌊 POSEIDON Web Dashboard Active at:")
+    print(f"   http://{host}:{port}")
+    print(f"=======================================================\n")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down Poseidon Web Dashboard.")
+        httpd.server_close()
+
+def main():
+    parser = argparse.ArgumentParser(description="Poseidon Web Dashboard Server")
+    parser.add_argument("--host", default="127.0.0.1", help="Host address to bind to (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8080, help="Port to listen on (default: 8080)")
+    args = parser.parse_args()
+
+    run_server(host=args.host, port=args.port)
+
+if __name__ == "__main__":
+    main()

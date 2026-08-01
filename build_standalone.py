@@ -42,6 +42,7 @@ def build_standalone():
         "--name", "poseidon",
         "--clean",
         "--add-data", f"config.json{sep}.",
+        "--add-data", f"web/index.html{sep}web",
         "main.py"
     ]
     
