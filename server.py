@@ -17,6 +17,15 @@ import urllib.parse
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from tracker import PosteTracker, InPostTracker, BRTTracker, GLSTracker, verify_tor_connection
 
+def load_embedded_html():
+    index_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "index.html")
+    if os.path.exists(index_path):
+        with open(index_path, "r", encoding="utf-8") as f:
+            return f.read()
+    return ""
+
+DEFAULT_EMBEDDED_HTML = load_embedded_html()
+
 def detect_carrier(code: str) -> str:
     clean_code = code.strip()
     if len(clean_code) == 24 and clean_code.isdigit():
@@ -28,6 +37,9 @@ def detect_carrier(code: str) -> str:
     return "poste"
 
 class PoseidonRequestHandler(BaseHTTPRequestHandler):
+    def do_HEAD(self):
+        self.do_GET()
+
     def do_GET(self):
         parsed_url = urllib.parse.urlparse(self.path)
         path = parsed_url.path
@@ -43,17 +55,40 @@ class PoseidonRequestHandler(BaseHTTPRequestHandler):
             self.send_error(404, "File Not Found")
 
     def serve_index(self):
-        index_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "index.html")
-        if os.path.exists(index_path):
-            with open(index_path, "rb") as f:
-                content = f.read()
+        meipass = getattr(sys, '_MEIPASS', '')
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        file_dir = os.path.dirname(os.path.abspath(__file__))
+        
+        candidate_paths = [
+            os.path.join(meipass, "web", "index.html"),
+            os.path.join(meipass, "_internal", "web", "index.html"),
+            os.path.join(exe_dir, "web", "index.html"),
+            os.path.join(exe_dir, "_internal", "web", "index.html"),
+            os.path.join(file_dir, "web", "index.html"),
+            os.path.join(os.getcwd(), "web", "index.html")
+        ]
+
+        content = None
+        for path in candidate_paths:
+            if path and os.path.exists(path):
+                try:
+                    with open(path, "rb") as f:
+                        content = f.read()
+                    break
+                except Exception:
+                    pass
+
+        if not content and DEFAULT_EMBEDDED_HTML:
+            content = DEFAULT_EMBEDDED_HTML.encode("utf-8")
+
+        if content:
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)
         else:
-            self.send_error(404, "web/index.html not found.")
+            self.send_error(500, "Dashboard HTML not found")
 
     def handle_track_api(self, query):
         code = query.get("code", [""])[0].strip()
@@ -66,7 +101,6 @@ class PoseidonRequestHandler(BaseHTTPRequestHandler):
 
         carrier = detect_carrier(code) if carrier_opt == "auto" else carrier_opt
 
-        # Run async tracking in event loop
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         try:
@@ -113,7 +147,6 @@ class PoseidonRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def log_message(self, format, *args):
-        # Override to format log output cleanly
         sys.stderr.write("[%s] %s\n" % (self.log_date_time_string(), format % args))
 
 def run_server(host="127.0.0.1", port=8080):
