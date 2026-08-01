@@ -1,3 +1,5 @@
+import os
+import sys
 import asyncio
 import json
 import logging
@@ -94,6 +96,61 @@ async def verify_tor_connection(context: BrowserContext, proxy_url: str = "socks
     return (False, "", f"Unable to verify Tor status via SOCKS5 proxy at {proxy_url}")
 
 
+DEFAULT_CONFIG = {
+    "url": "https://www.poste.it/cerca/index.html",
+    "selectors": {
+        "input_field": "input#search",
+        "search_button": "button[title='Avvia la ricerca'], button.btn-cta",
+        "result_container": "div.state-content, div.col-sm-9.mb-3, h2.text-left, .stato-spedizione",
+        "error_message": ".error-message, .alert-danger",
+        "cookie_accept": "#onetrust-reject-all-handler, button:has-text('Non accetto')",
+        "history_container": "ol.steps-vertical",
+        "history_row": "li.timeline-item, li",
+        "date": ".step-detail, .date",
+        "status": ".step-desc, .status",
+        "location": ".step-content-wrap a, .location"
+    },
+    "timeouts": {
+        "navigation": 30000,
+        "selector": 5000
+    },
+    "tor_proxy": "socks5://127.0.0.1:9050",
+    "user_agent_fallback": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "inpost_url": "https://api-shipx-it.easypack24.net/v1/tracking",
+    "inpost_fallback_url": "https://api-shipx-pl.easypack24.net/v1/tracking",
+    "brt_url": "https://vas.brt.it/vas/sped_det_show.hsm?chisono",
+    "brt_fallback_url": "https://vas.brt.it/vas/sped_det_show.hsm?nspediz",
+    "gls_url": "https://gls-group.com/app/service/open/rest/IT/it/rstt030",
+    "gls_fallback_url": "https://gls-group.com/app/service/open/rest/GROUP/en/rstt028"
+}
+
+def resolve_config(path: str = "config.json") -> Dict:
+    meipass = getattr(sys, '_MEIPASS', '')
+    exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+    file_dir = os.path.dirname(os.path.abspath(__file__))
+    
+    candidate_paths = [
+        path,
+        os.path.join(meipass, path),
+        os.path.join(meipass, "_internal", path),
+        os.path.join(exe_dir, path),
+        os.path.join(exe_dir, "_internal", path),
+        os.path.join(file_dir, path),
+        os.path.join(os.getcwd(), path)
+    ]
+    
+    for cpath in candidate_paths:
+        if cpath and os.path.exists(cpath):
+            try:
+                with open(cpath, 'r', encoding='utf-8') as f:
+                    return json.load(f)
+            except Exception as e:
+                logger.warning(f"Failed to read config from {cpath}: {e}")
+    
+    logger.info("Using embedded default configuration.")
+    return DEFAULT_CONFIG
+
+
 class PosteTracker:
     def __init__(self, config_path: str = "config.json", use_tor: bool = False):
         self.config = self._load_config(config_path)
@@ -104,12 +161,7 @@ class PosteTracker:
         self.page: Optional[Page] = None
 
     def _load_config(self, path: str) -> Dict:
-        try:
-            with open(path, 'r') as f:
-                return json.load(f)
-        except Exception as e:
-            logger.error(f"Failed to load config: {e}")
-            raise
+        return resolve_config(path)
 
     async def start(self):
         """Initializes the browser session."""
@@ -364,12 +416,7 @@ class InPostTracker:
         self.context: Optional[BrowserContext] = None
 
     def _load_config(self, path: str) -> Dict:
-        try:
-            with open(path, 'r') as f:
-                return json.load(f)
-        except Exception as e:
-            logger.error(f"Failed to load config: {e}")
-            raise
+        return resolve_config(path)
 
     async def start(self):
         """Initializes the browser session."""
@@ -533,12 +580,7 @@ class BRTTracker:
         self.context: Optional[BrowserContext] = None
 
     def _load_config(self, path: str) -> Dict:
-        try:
-            with open(path, 'r') as f:
-                return json.load(f)
-        except Exception as e:
-            logger.error(f"Failed to load config: {e}")
-            raise
+        return resolve_config(path)
 
     async def start(self):
         """Initializes the browser session."""
@@ -720,12 +762,7 @@ class GLSTracker:
         self.context: Optional[BrowserContext] = None
 
     def _load_config(self, path: str) -> Dict:
-        try:
-            with open(path, 'r') as f:
-                return json.load(f)
-        except Exception as e:
-            logger.error(f"Failed to load config: {e}")
-            raise
+        return resolve_config(path)
 
     async def start(self):
         """Initializes the browser session."""
