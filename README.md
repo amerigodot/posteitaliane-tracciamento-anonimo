@@ -79,11 +79,13 @@ history -p
 ```bash
 python main.py <TRACKING_CODE>
 ```
-*Supports both Poste Italiane and InPost. The carrier is automatically detected based on the format (24-digit numeric code for InPost, otherwise Poste Italiane).*
+*Supports Poste Italiane, InPost, BRT (Bartolini), and GLS Italy. The carrier is automatically detected based on the tracking code format (24-digit numeric for InPost, 14-digit numeric for BRT, alphanumeric starting with letters for GLS, otherwise Poste Italiane).*
 
 #### Explicit Carrier Selection
-You can force a specific carrier using the `--carrier` flag:
+You can force a specific carrier using the `--carrier` flag (`poste`, `inpost`, `brt`, `gls`, `auto`):
 ```bash
+python main.py <TRACKING_CODE> --carrier brt
+python main.py <TRACKING_CODE> --carrier gls
 python main.py <TRACKING_CODE> --carrier inpost
 python main.py <TRACKING_CODE> --carrier poste
 ```
@@ -178,11 +180,13 @@ history -p
 ```bash
 python main.py <CODICE_TRACCIAMENTO>
 ```
-*Supporta sia Poste Italiane che InPost. Il corriere viene rilevato automaticamente in base al formato (codice numerico a 24 cifre per InPost, altrimenti Poste Italiane).*
+*Supporta Poste Italiane, InPost, BRT (Bartolini) e GLS Italy. Il corriere viene rilevato automaticamente in base al formato (codice numerico a 24 cifre per InPost, 14 cifre per BRT, alfanumerico con lettere per GLS, altrimenti Poste Italiane).*
 
 #### Selezione Esplicita del Corriere
-Puoi forzare un corriere specifico utilizzando il flag `--carrier`:
+Puoi forzare un corriere specifico utilizzando il flag `--carrier` (`poste`, `inpost`, `brt`, `gls`, `auto`):
 ```bash
+python main.py <CODICE_TRACCIAMENTO> --carrier brt
+python main.py <CODICE_TRACCIAMENTO> --carrier gls
 python main.py <CODICE_TRACCIAMENTO> --carrier inpost
 python main.py <CODICE_TRACCIAMENTO> --carrier poste
 ```
