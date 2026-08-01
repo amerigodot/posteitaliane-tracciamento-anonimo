@@ -1,6 +1,18 @@
+import os
+import sys
 import asyncio
 import argparse
-import sys
+
+# Configure PyInstaller bundle environment paths
+if getattr(sys, 'frozen', False):
+    exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+    meipass = getattr(sys, '_MEIPASS', exe_dir)
+    bundled_browsers = os.path.join(exe_dir, "playwright-browsers")
+    if not os.path.exists(bundled_browsers):
+        bundled_browsers = os.path.join(meipass, "playwright-browsers")
+    if os.path.exists(bundled_browsers):
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = bundled_browsers
+
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
