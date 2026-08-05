@@ -1,0 +1,29 @@
+{
+    "url": "https://tools.usps.com/go/TrackConfirmAction",
+    "selectors": {
+        "input_field": "input#tLabels",
+        "search_button": "button.button-tracking",
+        "result_container": ".tracking-progress-bar-status-container, .delivery_status",
+        "error_message": ".tracking-number-error, .alert-danger",
+        "cookie_accept": "#onetrust-accept-btn-handler",
+        "history_container": ".tracking-history-container",
+        "history_row": ".tracking-history-step",
+        "date": ".date",
+        "status": ".status",
+        "location": ".location"
+    },
+    "timeouts": {
+        "navigation": 30000,
+        "selector": 5000
+    },
+    "tor_proxy": "socks5://127.0.0.1:9050",
+    "user_agent_fallback": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+    "usps_url": "https://tools.usps.com/go/TrackConfirmAction?tLabels=",
+    "usps_api_url": "https://secure.shippingapis.com/ShippingAPI.dll",
+    "fedex_url": "https://www.fedex.com/trackingCal/track",
+    "fedex_fallback_url": "https://www.fedex.com/fedextrack/?trknbr=",
+    "ups_url": "https://www.ups.com/track/api/track/details",
+    "ups_fallback_url": "https://www.ups.com/track?loc=en_US&tracknum=",
+    "dhl_url": "https://www.dhl.com/utapi/v1/shipments?trackingNumber=",
+    "dhl_fallback_url": "https://api-eu.dhl.com/track/shipments"
+}

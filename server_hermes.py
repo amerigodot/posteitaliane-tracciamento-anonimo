@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""
+HERMES US Edition Web Server & Dashboard (`server_hermes.py`).
+Provides an interactive dark-mode Web UI with Hermes speed ASCII header, US carrier auto-detection
+(USPS, FedEx, UPS, DHL), Tor pre-flight exit node IP verification, and actionable offline diagnostics.
+
+Usage:
+  python3 server_hermes.py [--port 8090] [--host 127.0.0.1]
+"""
+
+import os
+import sys
+import json
+import asyncio
+import argparse
+import urllib.parse
+import threading
+import webbrowser
+import time
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from tracker_hermes import USPSTracker, FedExTracker, UPSTracker, DHLTracker, verify_tor_connection
+
+def load_embedded_html():
+    index_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "index_hermes.html")
+    if os.path.exists(index_path):
+        with open(index_path, "r", encoding="utf-8") as f:
+            return f.read()
+    return ""
+
+DEFAULT_EMBEDDED_HTML = load_embedded_html()
+
+def detect_us_carrier(code: str) -> str:
+    clean = code.strip().replace(" ", "").upper()
+    if clean.startswith("1Z") and len(clean) == 18:
+        return "ups"
+    elif len(clean) == 10 and clean.isdigit():
+        return "dhl"
+    elif (len(clean) in (12, 15, 20)) and clean.isdigit():
+        return "fedex"
+    elif clean.endswith("US") or (len(clean) >= 20 and clean.isdigit()):
+        return "usps"
+    return "usps"
+
+class HermesRequestHandler(BaseHTTPRequestHandler):
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        parsed_url = urllib.parse.urlparse(self.path)
+        path = parsed_url.path
+        query = urllib.parse.parse_qs(parsed_url.query)
+
+        if path == "/" or path == "/index.html" or path == "/index_hermes.html":
+            self.serve_index()
+        elif path == "/api/track":
+            self.handle_track_api(query)
+        elif path == "/api/health":
+            self.send_json({"status": "ok", "app": "HERMES US Courier Privacy Tracker"})
+        else:
+            self.send_error(404, "File Not Found")
+
+    def serve_index(self):
+        meipass = getattr(sys, '_MEIPASS', '')
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        file_dir = os.path.dirname(os.path.abspath(__file__))
+        
+        candidate_paths = [
+            os.path.join(meipass, "web", "index_hermes.html"),
+            os.path.join(meipass, "web", "index.html"),
+            os.path.join(meipass, "_internal", "web", "index_hermes.html"),
+            os.path.join(exe_dir, "web", "index_hermes.html"),
+            os.path.join(exe_dir, "_internal", "web", "index_hermes.html"),
+            os.path.join(file_dir, "web", "index_hermes.html"),
+            os.path.join(os.getcwd(), "web", "index_hermes.html")
+        ]
+
+        content = None
+        for path in candidate_paths:
+            if path and os.path.exists(path):
+                try:
+                    with open(path, "rb") as f:
+                        content = f.read()
+                    break
+                except Exception:
+                    pass
+
+        if not content and DEFAULT_EMBEDDED_HTML:
+            content = DEFAULT_EMBEDDED_HTML.encode("utf-8")
+
+        if content:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+        else:
+            self.send_error(500, "Hermes Dashboard HTML not found")
+
+    def handle_track_api(self, query):
+        code = query.get("code", [""])[0].strip()
+        carrier_opt = query.get("carrier", ["auto"])[0].strip().lower()
+        use_tor = query.get("tor", ["false"])[0].lower() in ["true", "1", "yes"]
+
+        if not code:
+            self.send_json({"success": False, "error_type": "INVALID_INPUT", "message": "Tracking code parameter is missing."}, status=400)
+            return
+
+        carrier = detect_us_carrier(code) if carrier_opt == "auto" else carrier_opt
+
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            result = loop.run_until_complete(self._run_async_tracking(code, carrier, use_tor))
+            self.send_json(result)
+        except Exception as e:
+            self.send_json({"success": False, "error_type": "SERVER_ERROR", "message": str(e)}, status=500)
+        finally:
+            loop.close()
+
+    async def _run_async_tracking(self, code: str, carrier: str, use_tor: bool):
+        if carrier == "fedex":
+            tracker = FedExTracker(use_tor=use_tor)
+        elif carrier == "ups":
+            tracker = UPSTracker(use_tor=use_tor)
+        elif carrier == "dhl":
+            tracker = DHLTracker(use_tor=use_tor)
+        else:
+            tracker = USPSTracker(use_tor=use_tor)
+
+        try:
+            await tracker.start()
+            
+            tor_verified = False
+            exit_ip = ""
+            if use_tor:
+                tor_verified, exit_ip, _ = await verify_tor_connection(tracker.context)
+
+            result = await tracker.track_parcel(code)
+            result["carrier"] = carrier
+            result["tor_verified"] = tor_verified
+            result["exit_ip"] = exit_ip
+            return result
+        finally:
+            await tracker.stop()
+
+    def send_json(self, data, status=200):
+        body = json.dumps(data).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        sys.stderr.write("[%s] %s\n" % (self.log_date_time_string(), format % args))
+
+def run_hermes_server(host="127.0.0.1", port=8090, open_browser=True):
+    server_address = (host, port)
+    httpd = HTTPServer(server_address, HermesRequestHandler)
+    url = f"http://{host}:{port}"
+    print(f"\n=======================================================")
+    print(f"⚡ HERMES US Courier Privacy Tracker Active at:")
+    print(f"   {url}")
+    print(f"=======================================================\n")
+    
+    if open_browser:
+        def _open():
+            time.sleep(0.6)
+            webbrowser.open(url)
+        threading.Thread(target=_open, daemon=True).start()
+
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down Hermes Web Dashboard.")
+        httpd.server_close()
+
+def main():
+    parser = argparse.ArgumentParser(description="Hermes Web Dashboard Server")
+    parser.add_argument("--host", default="127.0.0.1", help="Host address to bind to (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8090, help="Port to listen on (default: 8090)")
+    args = parser.parse_args()
+
+    run_hermes_server(host=args.host, port=args.port)
+
+if __name__ == "__main__":
+    main()

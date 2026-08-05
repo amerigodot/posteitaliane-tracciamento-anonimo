@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HERMES - US Courier Privacy Tracker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-dark: #0A0E17;
+            --bg-card: #121824;
+            --border-color: #1E293B;
+            --accent-cyan: #00F2FE;
+            --accent-blue: #4FACFE;
+            --text-main: #F8FAFC;
+            --text-muted: #94A3B8;
+            --success-green: #10B981;
+            --warning-gold: #F59E0B;
+            --danger-red: #EF4444;
+            --radius-lg: 16px;
+            --radius-md: 10px;
+            --radius-sm: 6px;
+            --shadow-glow: 0 0 25px rgba(0, 242, 254, 0.15);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 2rem 1rem;
+            background-image: 
+                radial-gradient(circle at 15% 20%, rgba(0, 242, 254, 0.05) 0%, transparent 40%),
+                radial-gradient(circle at 85% 80%, rgba(79, 172, 254, 0.05) 0%, transparent 40%);
+        }
+
+        .container {
+            width: 100%;
+            max-width: 900px;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .terminal-header {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            overflow: hidden;
+            box-shadow: var(--shadow-glow);
+        }
+
+        .terminal-topbar {
+            background: #0F172A;
+            padding: 0.75rem 1.25rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .terminal-dots { display: flex; gap: 8px; }
+        .dot { width: 12px; height: 12px; border-radius: 50%; }
+        .dot-red { background: #FF5F56; }
+        .dot-yellow { background: #FFBD2E; }
+        .dot-green { background: #27C93F; }
+
+        .terminal-title {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            letter-spacing: 0.05em;
+        }
+
+        .ascii-body { padding: 1.5rem; text-align: center; }
+
+        .ascii-art {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.82rem;
+            line-height: 1.2;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            display: inline-block;
+            user-select: none;
+        }
+
+        .sub-header {
+            margin-top: 0.75rem;
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 1.75rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.25rem;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .input-wrapper { position: relative; display: flex; align-items: center; }
+
+        .tracking-input {
+            width: 100%;
+            background: #0B0F19;
+            border: 1.5px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 1rem 1.25rem;
+            padding-right: 140px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.1rem;
+            color: var(--text-main);
+            outline: none;
+            transition: all 0.2s ease;
+        }
+
+        .tracking-input:focus {
+            border-color: var(--accent-cyan);
+            box-shadow: 0 0 15px rgba(0, 242, 254, 0.2);
+        }
+
+        .carrier-badge {
+            position: absolute;
+            right: 12px;
+            background: rgba(0, 242, 254, 0.15);
+            border: 1px solid rgba(0, 242, 254, 0.3);
+            color: var(--accent-cyan);
+            padding: 0.35rem 0.75rem;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            pointer-events: none;
+        }
+
+        .options-row {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .carrier-pills { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+        .pill-btn {
+            background: #0B0F19;
+            border: 1px solid var(--border-color);
+            color: var(--text-muted);
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .pill-btn.active {
+            background: linear-gradient(135deg, rgba(0, 242, 254, 0.2), rgba(79, 172, 254, 0.2));
+            border-color: var(--accent-cyan);
+            color: var(--accent-cyan);
+            font-weight: 600;
+        }
+
+        .tor-toggle-container {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .switch { position: relative; width: 46px; height: 24px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+
+        .slider {
+            position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #1E293B; border-radius: 24px; border: 1px solid var(--border-color);
+            transition: .3s;
+        }
+
+        .slider:before {
+            position: absolute; content: ""; height: 16px; width: 16px; left: 3px; bottom: 3px;
+            background-color: var(--text-muted); border-radius: 50%; transition: .3s;
+        }
+
+        input:checked + .slider { background-color: rgba(16, 185, 129, 0.2); border-color: var(--success-green); }
+        input:checked + .slider:before { transform: translateX(22px); background-color: var(--success-green); }
+
+        .btn-track {
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+            border: none;
+            color: #0A0E17;
+            font-weight: 700;
+            font-size: 1rem;
+            padding: 1rem 2rem;
+            border-radius: var(--radius-md);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+
+        .tor-status-banner {
+            display: none;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+            border-radius: var(--radius-md);
+            padding: 0.75rem 1rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.82rem;
+            color: var(--success-green);
+        }
+
+        .result-container { display: none; }
+
+        .timeline {
+            position: relative;
+            padding-left: 2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .timeline::before {
+            content: ''; position: absolute; left: 7px; top: 10px; bottom: 10px; width: 2px;
+            background: var(--border-color);
+        }
+
+        .timeline-item { position: relative; }
+        .timeline-dot {
+            position: absolute; left: -2rem; top: 4px; width: 16px; height: 16px;
+            border-radius: 50%; background: var(--bg-dark); border: 3px solid var(--accent-blue);
+        }
+
+        .timeline-content {
+            background: #0B0F19;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 1rem 1.25rem;
+        }
+
+        .error-box {
+            display: none;
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            border-radius: var(--radius-lg);
+            padding: 1.5rem;
+        }
+
+        .error-cat {
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 700;
+            color: var(--danger-red);
+            margin-bottom: 0.5rem;
+        }
+
+        .spinner {
+            width: 20px; height: 20px; border: 3px solid rgba(10, 14, 23, 0.3);
+            border-radius: 50%; border-top-color: #0A0E17; animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Terminal Header -->
+        <div class="terminal-header">
+            <div class="terminal-topbar">
+                <div class="terminal-dots">
+                    <div class="dot dot-red"></div>
+                    <div class="dot dot-yellow"></div>
+                    <div class="dot dot-green"></div>
+                </div>
+                <div class="terminal-title">HERMES v1.0 // US COURIER PRIVACY TRACKER</div>
+                <div style="width: 52px;"></div>
+            </div>
+            <div class="ascii-body">
+                <pre class="ascii-art">
+  ___  ____  ____  ____  ____  __  ____ 
+ / __)(  _ \(  __)(  __)(  _ \(  )/ ___)
+(   __ ) __/ ) _)  ) _)  ) __/ )( \___ \
+ \___/(__)  (____)(____)(__)  (__)(____/
+                </pre>
+                <div class="sub-header">
+                    <span>🛡️</span> Untraceable US Parcel Intelligence // USPS • FedEx • UPS • DHL
+                </div>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="card">
+            <div class="input-wrapper">
+                <input type="text" id="trackingCode" class="tracking-input" placeholder="Enter USPS, FedEx, UPS, or DHL tracking number..." autocomplete="off">
+                <span id="carrierBadge" class="carrier-badge">AUTO (USPS)</span>
+            </div>
+
+            <div class="options-row">
+                <div class="carrier-pills">
+                    <button class="pill-btn active" data-carrier="auto">Auto</button>
+                    <button class="pill-btn" data-carrier="usps">USPS</button>
+                    <button class="pill-btn" data-carrier="fedex">FedEx</button>
+                    <button class="pill-btn" data-carrier="ups">UPS</button>
+                    <button class="pill-btn" data-carrier="dhl">DHL</button>
+                </div>
+
+                <label class="tor-toggle-container">
+                    <div class="switch">
+                        <input type="checkbox" id="torToggle">
+                        <span class="slider"></span>
+                    </div>
+                    <span style="font-size:0.85rem; color:var(--text-muted);">🧅 Route via Tor</span>
+                </label>
+            </div>
+
+            <button id="trackBtn" class="btn-track">
+                <span id="btnText">Track US Shipment</span>
+                <div id="btnSpinner" class="spinner" style="display:none;"></div>
+            </button>
+
+            <div id="torBanner" class="tor-status-banner">
+                <span id="torBannerText">✓ Tor Connection Verified! Exit Node IP: Checking...</span>
+            </div>
+        </div>
+
+        <!-- Error Card -->
+        <div id="errorBox" class="error-box">
+            <div id="errorCat" class="error-cat">ERROR_CATEGORY</div>
+            <div id="errorMsg" style="font-size:0.9rem; color:#FCA5A5; line-height:1.5;"></div>
+        </div>
+
+        <!-- Results Card -->
+        <div id="resultCard" class="card result-container">
+            <div style="font-size:1.25rem; font-weight:700; margin-bottom:1rem;" id="statusCarrier">USPS Tracking</div>
+            <div class="timeline" id="timelineList"></div>
+        </div>
+    </div>
+
+    <script>
+        let selectedCarrier = 'auto';
+        const trackingInput = document.getElementById('trackingCode');
+        const carrierBadge = document.getElementById('carrierBadge');
+        const pillBtns = document.querySelectorAll('.pill-btn');
+        const torToggle = document.getElementById('torToggle');
+        const trackBtn = document.getElementById('trackBtn');
+        const btnText = document.getElementById('btnText');
+        const btnSpinner = document.getElementById('btnSpinner');
+        const torBanner = document.getElementById('torBanner');
+        const errorBox = document.getElementById('errorBox');
+        const errorCat = document.getElementById('errorCat');
+        const errorMsg = document.getElementById('errorMsg');
+        const resultCard = document.getElementById('resultCard');
+        const statusCarrier = document.getElementById('statusCarrier');
+        const timelineList = document.getElementById('timelineList');
+
+        trackingInput.addEventListener('input', (e) => {
+            const val = e.target.value.trim().toUpperCase();
+            if (selectedCarrier === 'auto') {
+                if (val.startsWith('1Z') && val.length === 18) {
+                    carrierBadge.textContent = 'DETECTED: UPS';
+                } else if (val.length === 10 && /^\d+$/.test(val)) {
+                    carrierBadge.textContent = 'DETECTED: DHL';
+                } else if ((val.length === 12 || val.length === 15 || val.length === 20) && /^\d+$/.test(val)) {
+                    carrierBadge.textContent = 'DETECTED: FEDEX';
+                } else {
+                    carrierBadge.textContent = 'DETECTED: USPS';
+                }
+            }
+        });
+
+        pillBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                pillBtns.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                selectedCarrier = btn.dataset.carrier;
+                if (selectedCarrier === 'auto') {
+                    trackingInput.dispatchEvent(new Event('input'));
+                } else {
+                    carrierBadge.textContent = selectedCarrier.toUpperCase();
+                }
+            });
+        });
+
+        trackBtn.addEventListener('click', async () => {
+            const code = trackingInput.value.trim();
+            if (!code) return;
+
+            trackBtn.disabled = true;
+            btnText.textContent = 'Tracking...';
+            btnSpinner.style.display = 'block';
+            errorBox.style.display = 'none';
+            resultCard.style.display = 'none';
+            torBanner.style.display = 'none';
+
+            try {
+                const useTor = torToggle.checked;
+                const response = await fetch(`/api/track?code=${encodeURIComponent(code)}&carrier=${selectedCarrier}&tor=${useTor}`);
+                const data = await response.json();
+
+                if (data.tor_verified) {
+                    torBanner.style.display = 'flex';
+                    document.getElementById('torBannerText').textContent = `✓ Tor Connection Verified! Exit Node IP: ${data.exit_ip}`;
+                }
+
+                if (data.success) {
+                    resultCard.style.display = 'flex';
+                    statusCarrier.textContent = `${data.carrier.toUpperCase()} Tracking`;
+                    timelineList.innerHTML = '';
+                    data.data.forEach(item => {
+                        const el = document.createElement('div');
+                        el.className = 'timeline-item';
+                        el.innerHTML = `
+                            <div class="timeline-dot"></div>
+                            <div class="timeline-content">
+                                <div style="font-size:0.95rem; font-weight:500;">${item}</div>
+                            </div>
+                        `;
+                        timelineList.appendChild(el);
+                    });
+                } else {
+                    errorBox.style.display = 'block';
+                    errorCat.textContent = `CATEGORY: ${data.error_type || 'UNKNOWN_ERROR'}`;
+                    errorMsg.innerHTML = (data.message || 'Tracking failed.').replace(/\n/g, '<br>');
+                }
+            } catch (err) {
+                errorBox.style.display = 'block';
+                errorCat.textContent = 'CATEGORY: NETWORK_ERROR';
+                errorMsg.textContent = `Server connection failed: ${err.message}`;
+            } finally {
+                trackBtn.disabled = false;
+                btnText.textContent = 'Track US Shipment';
+                btnSpinner.style.display = 'none';
+            }
+        });
+    </script>
+</body>
+</html>
