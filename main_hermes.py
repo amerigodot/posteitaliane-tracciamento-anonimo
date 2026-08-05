@@ -30,10 +30,11 @@ console = Console()
 
 def print_header():
     header = r"""[bold cyan]
-  ___  ____  ____  ____  ____  __  ____ 
- / __)(  _ \(  __)(  __)(  _ \(  )/ ___)
-(   __ ) __/ ) _)  ) _)  ) __/ )( \___ \
- \___/(__)  (____)(____)(__)  (__)(____/ [/bold cyan]
+______  ________________________  ___________________
+___  / / /__  ____/__  __ \__   |/  /__  ____/_  ___/
+__  /_/ /__  __/  __  /_/ /_  /|_/ /__  __/  _____ \ 
+_  __  / _  /___  _  _, _/_  /  / / _  /___  ____/ / 
+/_/ /_/  /_____/  /_/ |_| /_/  /_/  /_____/  /____/  [/bold cyan]
   [italic white]Hermes US Courier Privacy Tracker // USPS • FedEx • UPS • DHL[/italic white]"""
     console.print(Panel(header, border_style="cyan"))
 
