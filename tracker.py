@@ -43,11 +43,19 @@ def classify_error(exception: Optional[Exception] = None, status_code: Optional[
                 "Or uncheck 'Route via Tor' (warning: privacy at risk) to run queries directly."
             )
 
-        tor_exc_keywords = ["proxy", "socks", "connection", "tunnel", "timeout", "net::err", "reset", "closed", "empty_response"]
-        if status_code in (403, 429) or any(k in text_lower for k in ["cloudflare", "just a moment", "turnstile", "challenge", "access denied", "blocked"]) or any(k in exc_str for k in tor_exc_keywords):
+        tor_exc_keywords = ["proxy", "socks", "connection", "tunnel", "timeout", "net::err", "reset", "closed", "empty_response", "drop", "refused", "eof"]
+        tor_block_keywords = ["cloudflare", "just a moment", "turnstile", "challenge", "access denied", "blocked", "forbidden", "captcha", "security check", "attention required"]
+        if status_code in (403, 429, 503) or any(k in text_lower for k in tor_block_keywords) or any(k in exc_str for k in tor_exc_keywords):
             return (
                 ErrorCategory.TOR_BLOCKAGE,
-                "Request blocked, dropped, or timed out over Tor network. Carrier firewall may be blocking Tor exit node IPs. Try rotating Tor circuit (new identity) or disabling --tor."
+                "Request blocked, challenged, or timed out over Tor network.\n"
+                "• Carrier security filters may be blocking your current Tor Exit Node IP.\n"
+                "• Recommended action: Rotate Tor circuit (new identity) or try again in a few moments."
+            )
+        if status_code and status_code not in (200, 404):
+            return (
+                ErrorCategory.TOR_BLOCKAGE,
+                f"Carrier server returned HTTP {status_code} over Tor network. Carrier firewall may be filtering Tor exit nodes."
             )
 
     # Direct Cloudflare/403 block even without Tor
@@ -304,11 +312,15 @@ class BRTTracker(BasePoseidonTracker):
             f"https://vas.brt.it/vas/sped_det_show.hsm?chisono={clean_code}"
         ]
 
+        last_res = None
+        last_exc = None
+
         try:
             for url in urls_to_try:
                 logger.info(f"Retrieving BRT tracking data from {url}...")
                 try:
                     res = await self.session.get(url, timeout=15)
+                    last_res = res
                     if res and res.status_code == 200:
                         parsed_data = self._parse_brt_html(res.text)
                         if parsed_data:
@@ -318,9 +330,19 @@ class BRTTracker(BasePoseidonTracker):
                             return results
                 except Exception as e:
                     logger.warning(f"BRT request to {url} failed: {e}")
+                    last_exc = e
 
-            # If no endpoint yielded valid parsed data, classify error
-            cat, msg = classify_error(status_code=404, response_text="non trovata", use_tor=self.use_tor)
+            # If no endpoint yielded valid parsed data, classify error using actual response & exception
+            status_code = last_res.status_code if last_res else None
+            response_text = last_res.text if last_res else ""
+            
+            if self.use_tor and (last_exc or not last_res or last_res.status_code != 200):
+                cat, msg = classify_error(exception=last_exc, status_code=status_code, response_text=response_text, use_tor=True)
+            elif response_text and ("non e' presente" in response_text.lower() or "non trovata" in response_text.lower()):
+                cat, msg = classify_error(status_code=404, response_text="non trovata", use_tor=False)
+            else:
+                cat, msg = classify_error(exception=last_exc, status_code=status_code, response_text=response_text, use_tor=self.use_tor)
+
             results["error_type"] = cat
             results["message"] = msg
 
