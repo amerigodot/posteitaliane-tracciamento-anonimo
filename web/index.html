@@ -767,6 +767,17 @@ _  ____// /_/ /____/ /_  /___  __/ /  _  /_/ // /_/ /_  /|  /
 
         // Initialize history on load
         renderHistory();
+
+        // Auto-arrest: Heartbeat ping every 3 seconds
+        setInterval(() => {
+            fetch('/api/heartbeat', { method: 'POST' }).catch(() => {});
+        }, 3000);
+        fetch('/api/heartbeat', { method: 'POST' }).catch(() => {});
+
+        // Instant process arrest when tab/window is closed
+        const notifyShutdown = () => { navigator.sendBeacon('/api/shutdown'); };
+        window.addEventListener('pagehide', notifyShutdown);
+        window.addEventListener('beforeunload', notifyShutdown);
     </script>
 </body>
 </html>

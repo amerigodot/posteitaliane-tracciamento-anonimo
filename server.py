@@ -36,23 +36,46 @@ def detect_carrier(code: str) -> str:
         return "gls"
     return "poste"
 
+import time
+import threading
+
+LAST_HEARTBEAT_TIME = 0
+TRIGGER_SHUTDOWN = False
+
 class PoseidonRequestHandler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET()
 
     def do_GET(self):
+        global LAST_HEARTBEAT_TIME
         parsed_url = urllib.parse.urlparse(self.path)
         path = parsed_url.path
         query = urllib.parse.parse_qs(parsed_url.query)
 
         if path == "/" or path == "/index.html":
+            LAST_HEARTBEAT_TIME = time.time()
             self.serve_index()
         elif path == "/api/track":
+            LAST_HEARTBEAT_TIME = time.time()
             self.handle_track_api(query)
         elif path == "/api/health":
             self.send_json({"status": "ok", "app": "Poseidon Privacy Tracker"})
         else:
             self.send_error(404, "File Not Found")
+
+    def do_POST(self):
+        global LAST_HEARTBEAT_TIME, TRIGGER_SHUTDOWN
+        parsed_url = urllib.parse.urlparse(self.path)
+        path = parsed_url.path
+
+        if path == "/api/heartbeat":
+            LAST_HEARTBEAT_TIME = time.time()
+            self.send_json({"status": "alive"})
+        elif path == "/api/shutdown":
+            TRIGGER_SHUTDOWN = True
+            self.send_json({"status": "shutting_down"})
+        else:
+            self.send_error(404, "Not Found")
 
     def serve_index(self):
         meipass = getattr(sys, '_MEIPASS', '')
@@ -195,6 +218,18 @@ def run_server(host="127.0.0.1", port=8080, open_browser=True):
         except Exception:
             pass
         sys.exit(0)
+
+    def _auto_arrest_monitor():
+        time.sleep(10)  # Grace period for browser launch
+        while True:
+            time.sleep(2)
+            global LAST_HEARTBEAT_TIME, TRIGGER_SHUTDOWN
+            if TRIGGER_SHUTDOWN or (LAST_HEARTBEAT_TIME > 0 and time.time() - LAST_HEARTBEAT_TIME > 8):
+                print("\n[Auto-Arrest] Browser tab closed. Terminating server process cleanly...")
+                shutdown_handler()
+                break
+
+    threading.Thread(target=_auto_arrest_monitor, daemon=True).start()
 
     import signal
     signal.signal(signal.SIGINT, shutdown_handler)
