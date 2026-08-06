@@ -399,6 +399,12 @@ _  __  / _  /___  _  _, _/_  /  / / _  /___  ____/ /
             });
         });
 
+        function escapeHtml(str) {
+            return String(str).replace(/[&<>"']/g, function(m) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m];
+            });
+        }
+
         trackBtn.addEventListener('click', async () => {
             const code = trackingInput.value.trim();
             if (!code) return;
@@ -430,7 +436,7 @@ _  __  / _  /___  _  _, _/_  /  / / _  /___  ____/ /
                         el.innerHTML = `
                             <div class="timeline-dot"></div>
                             <div class="timeline-content">
-                                <div style="font-size:0.95rem; font-weight:500;">${item}</div>
+                                <div style="font-size:0.95rem; font-weight:500;">${escapeHtml(item)}</div>
                             </div>
                         `;
                         timelineList.appendChild(el);
@@ -438,7 +444,7 @@ _  __  / _  /___  _  _, _/_  /  / / _  /___  ____/ /
                 } else {
                     errorBox.style.display = 'block';
                     errorCat.textContent = `CATEGORY: ${data.error_type || 'UNKNOWN_ERROR'}`;
-                    errorMsg.innerHTML = (data.message || 'Tracking failed.').replace(/\n/g, '<br>');
+                    errorMsg.innerHTML = escapeHtml(data.message || 'Tracking failed.').replace(/\n/g, '<br>');
                 }
             } catch (err) {
                 errorBox.style.display = 'block';

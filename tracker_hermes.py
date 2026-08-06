@@ -62,7 +62,13 @@ def classify_hermes_error(exception: Optional[Exception] = None, status_code: Op
     exc_str = str(exception or "").lower()
 
     if use_tor:
-        if "connection refused" in exc_str or "proxy" in exc_str or "socks" in exc_str or "net::err_proxy_connection_failed" in exc_str:
+        tor_offline_triggers = [
+            "econnrefused", "connection refused", "refused",
+            "proxy_connection_failed", "proxy connection failed",
+            "net::err_proxy_connection_failed", "err_proxy_connection_failed"
+        ]
+        is_port_refused = ("127.0.0.1" in exc_str or "localhost" in exc_str) and ("9050" in exc_str or "9150" in exc_str)
+        if any(k in exc_str for k in tor_offline_triggers) or is_port_refused or "proxy" in exc_str or "socks" in exc_str:
             return (
                 ErrorCategory.TOR_OFFLINE,
                 "Tor SOCKS5 service is offline or not running on port 9050/9150.\n"
@@ -79,7 +85,7 @@ def classify_hermes_error(exception: Optional[Exception] = None, status_code: Op
     if status_code in (403, 429) or any(k in text_lower for k in ["cloudflare", "just a moment", "challenge"]):
         return ErrorCategory.TOR_BLOCKAGE, "Carrier security system blocked request (HTTP 403 / Cloudflare)."
 
-    if any(k in exc_str for k in ["timeout", "nameresolution", "connection refused", "net::err"]):
+    if any(k in exc_str for k in ["timeout", "nameresolution", "connection refused", "econnrefused", "refused", "net::err"]):
         return ErrorCategory.NETWORK_ERROR, f"Network connection failed or timed out: {exception}"
 
     if status_code == 404 or "not found" in text_lower:

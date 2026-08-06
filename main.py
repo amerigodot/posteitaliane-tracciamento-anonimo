@@ -6,6 +6,7 @@ import argparse
 # Configure PyInstaller bundle environment paths
 if getattr(sys, 'frozen', False):
     exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+    os.chdir(exe_dir)
     meipass = getattr(sys, '_MEIPASS', exe_dir)
     bundled_browsers = os.path.join(exe_dir, "playwright-browsers")
     if not os.path.exists(bundled_browsers):
@@ -19,6 +20,7 @@ from rich.panel import Panel
 from rich.text import Text
 from rich import print as rprint
 from tracker import PosteTracker, InPostTracker, BRTTracker, GLSTracker
+from server import run_server
 
 console = Console()
 
@@ -103,7 +105,6 @@ def main():
     print_header()
     
     if args.web or not args.code:
-        from server import run_server
         run_server(port=args.port, open_browser=True)
         sys.exit(0)
 

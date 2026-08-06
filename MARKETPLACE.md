@@ -20,10 +20,10 @@ Every time you enter a tracking number on a courier website, big tech aggregator
 
 ### Why Buyers Choose HERMES:
 - 🛡️ **100% Local & Privacy-Preserving**: No accounts, no API keys, no central servers.
-- 🧅 **Built-in Tor Anonymity**: Optional 1-click SOCKS5 proxy routing masks your IP address behind Tor exit nodes.
+- 💰 **One-Time Purchase ($29)**: Pay once, own it forever. Zero subscriptions, zero hidden fees.- 🧅 **Built-in Tor Anonymity**: Optional 1-click SOCKS5 proxy routing masks your IP address behind Tor exit nodes.
 - ⚡ **Smart Auto-Detection**: Paste any tracking code — Hermes instantly recognizes whether it's USPS, FedEx, UPS, or DHL.
 - 💻 **Modern Cyberpunk Web Dashboard**: Instant visual stepper timeline with 0% idle CPU and dark-mode terminal aesthetics.
-- 💰 **One-Time Purchase ($29)**: Pay once, own it forever. Zero subscriptions, zero hidden fees.
+
 
 ---
 
@@ -70,13 +70,13 @@ HERMES can also be used directly from your terminal or integrated into automated
 If you enable **"Route via Tor"** in the Hermes dashboard, traffic will be proxied through SOCKS5 port `127.0.0.1:9050` (or `9150`).
 
 #### How to start Tor service:
-- **macOS (Homebrew)**:
+- **Windows / Linux / macOS (Tor Browser)**:
+  - Simply open **Tor Browser** in the background (it automatically opens SOCKS5 proxy on port `9150` or `9050`).
+  - **macOS (Homebrew)**:
   ```bash
   brew install tor
   brew services start tor
   ```
-- **Windows / Linux (Tor Browser)**:
-  - Simply open **Tor Browser** in the background (it automatically opens SOCKS5 proxy on port `9150` or `9050`).
 - **Linux (Daemon)**:
   ```bash
   sudo apt install tor
@@ -102,4 +102,4 @@ If you enable **"Route via Tor"** in the Hermes dashboard, traffic will be proxi
 ## 📜 Licensing & One-Time Sale Terms
 - **License**: Commercial Single User License.
 - **Updates**: Lifetime maintenance updates for site selector shifts.
-- **Support**: Direct email / GitHub issue support for buyers.
+- **Support**: Direct email support for buyers.

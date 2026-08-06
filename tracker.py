@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 class ErrorCategory:
     NETWORK_ERROR = "NETWORK_ERROR"
+    TOR_OFFLINE = "TOR_OFFLINE"
     TOR_BLOCKAGE = "TOR_BLOCKAGE"
     UNRECOGNIZED_CODE = "UNRECOGNIZED_CODE"
     SHIPMENT_NOT_FOUND = "SHIPMENT_NOT_FOUND"
@@ -25,9 +26,24 @@ def classify_error(exception: Optional[Exception] = None, status_code: Optional[
     text_lower = (response_text or "").lower()
     exc_str = str(exception or "").lower()
 
-    # 1. Tor Blockage / SOCKS Proxy Failure / Carrier Firewall Drop over Tor
+    # 1. Tor Offline / Service Not Running
     if use_tor:
-        tor_exc_keywords = ["proxy", "socks", "connection", "tunnel", "timeout", "net::err", "reset", "closed", "empty_response", "refused"]
+        tor_offline_triggers = [
+            "econnrefused", "connection refused", "refused",
+            "proxy_connection_failed", "proxy connection failed",
+            "net::err_proxy_connection_failed", "err_proxy_connection_failed"
+        ]
+        is_port_refused = ("127.0.0.1" in exc_str or "localhost" in exc_str) and ("9050" in exc_str or "9150" in exc_str)
+        if any(k in exc_str for k in tor_offline_triggers) or is_port_refused:
+            return (
+                ErrorCategory.TOR_OFFLINE,
+                "Tor SOCKS5 service is offline or not running on port 9050/9150.\n"
+                "• Windows/Linux/macOS: Open Tor Browser or start `tor` service.\n"
+                "• macOS only: Run `brew install tor && brew services start tor` in Terminal.\n"
+                "Or uncheck 'Route via Tor' (warning: privacy at risk) to run queries directly."
+            )
+
+        tor_exc_keywords = ["proxy", "socks", "connection", "tunnel", "timeout", "net::err", "reset", "closed", "empty_response"]
         if status_code in (403, 429) or any(k in text_lower for k in ["cloudflare", "just a moment", "turnstile", "challenge", "access denied", "blocked"]) or any(k in exc_str for k in tor_exc_keywords):
             return (
                 ErrorCategory.TOR_BLOCKAGE,
@@ -42,7 +58,7 @@ def classify_error(exception: Optional[Exception] = None, status_code: Optional[
         )
 
     # 2. Network Issue / Timeouts / Connection Errors (Direct / non-Tor)
-    if any(k in exc_str for k in ["timeout", "nameresolution", "connection refused", "net::err"]):
+    if any(k in exc_str for k in ["timeout", "nameresolution", "connection refused", "econnrefused", "refused", "net::err"]):
         return (
             ErrorCategory.NETWORK_ERROR,
             f"Network connection failed or timed out: {exception}"

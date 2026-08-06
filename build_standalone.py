@@ -41,21 +41,6 @@ echo "======================================================="
     os.chmod(cmd_file, 0o755)
     print(f"✓ Created 1-Click launcher: {cmd_file}")
 
-    # 2. Compile native Poseidon.app (macOS only)
-    if sys.platform.startswith("darwin"):
-        app_path = os.path.join(dist_dir, "Poseidon.app")
-        if os.path.exists(app_path):
-            shutil.rmtree(app_path)
-        osa_cmd = [
-            "osacompile", "-o", app_path, "-e",
-            'set appPath to POSIX path of (path to me)\n'
-            'set parentDir to do shell script "dirname " & quoted form of appPath\n'
-            'do shell script "cd " & quoted form of parentDir & " && (sleep 1.5 && open http://127.0.0.1:8080) & ./poseidon --web --port 8080 > /dev/null 2>&1 &"'
-        ]
-        res = subprocess.run(osa_cmd)
-        if res.returncode == 0:
-            print(f"✓ Compiled native macOS App: {app_path}")
-
 def build_standalone():
     print("=== Poseidon Standalone PyInstaller Builder ===")
     
@@ -77,6 +62,9 @@ def build_standalone():
         "--clean",
         "--add-data", f"config.json{sep}.",
         "--add-data", f"web/index.html{sep}web",
+        "--hidden-import", "server",
+        "--collect-data", "fake_useragent",
+        "--copy-metadata", "fake_useragent",
         "main.py"
     ]
     
@@ -112,7 +100,6 @@ def build_standalone():
     print("\n=======================================================")
     print(f"✓ BUILD & PACKAGING SUCCESSFUL!")
     print(f"Standalone App Directory:  {dist_dir}")
-    print(f"Native macOS App Bundle:   {os.path.join(dist_dir, 'Poseidon.app')}")
     print(f"1-Click Shell Launcher:    {os.path.join(dist_dir, 'Launch Poseidon.command')}")
     print(f"Shippable Release Zip:     {zip_path}")
     print("=======================================================")
