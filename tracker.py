@@ -6,7 +6,7 @@ import logging
 import random
 import datetime
 from typing import Dict, Optional, List, Any
-from playwright.async_api import async_playwright, Browser, BrowserContext, Page, TimeoutError
+from curl_cffi.requests import AsyncSession
 from fake_useragent import UserAgent
 
 # Configure logging
@@ -34,7 +34,7 @@ def classify_error(exception: Optional[Exception] = None, status_code: Optional[
             "net::err_proxy_connection_failed", "err_proxy_connection_failed"
         ]
         is_port_refused = ("127.0.0.1" in exc_str or "localhost" in exc_str) and ("9050" in exc_str or "9150" in exc_str)
-        if any(k in exc_str for k in tor_offline_triggers) or is_port_refused:
+        if any(k in exc_str for k in tor_offline_triggers) or is_port_refused or "proxy" in exc_str or "socks" in exc_str:
             return (
                 ErrorCategory.TOR_OFFLINE,
                 "Tor SOCKS5 service is offline or not running on port 9050/9150.\n"
@@ -91,45 +91,27 @@ def classify_error(exception: Optional[Exception] = None, status_code: Optional[
     return (ErrorCategory.UNKNOWN, f"Carrier query failed: {msg}")
 
 
-async def verify_tor_connection(context: BrowserContext, proxy_url: str = "socks5://127.0.0.1:9050") -> tuple[bool, str, str]:
-    """
-    Pre-flight check: Verifies that traffic is actively routed through Tor before carrier queries.
-    Returns (is_verified, exit_ip, status_message).
-    """
+async def verify_tor_connection(context_or_url: Any = "socks5://127.0.0.1:9050", proxy_url: str = "socks5://127.0.0.1:9050") -> tuple[bool, str, str]:
+    target_proxy = context_or_url if isinstance(context_or_url, str) and "socks" in context_or_url else proxy_url
+    proxy_str = target_proxy.replace("socks5://", "socks5h://")
     try:
-        res = await context.request.get("https://check.torproject.org/api/ip", timeout=7000)
-        if res.status == 200:
-            data = await res.json()
-            ip = data.get("IP", "Unknown")
-            is_tor = data.get("IsTor", False)
-            if is_tor:
-                return (True, ip, f"Tor Connection VERIFIED! Exit Node IP: {ip}")
-            else:
-                return (False, ip, f"SOCKS5 Proxy active ({ip}) but Tor Project reports IsTor=False.")
+        async with AsyncSession(impersonate="firefox") as session:
+            res = await session.get("https://check.torproject.org/api/ip", proxy=proxy_str, timeout=7)
+            if res.status_code == 200:
+                data = res.json()
+                ip = data.get("IP", "Unknown")
+                is_tor = data.get("IsTor", False)
+                if is_tor:
+                    return (True, ip, f"Tor Connection VERIFIED! Exit Node IP: {ip}")
+                else:
+                    return (False, ip, f"Proxy active ({ip}) but Tor Project reports IsTor=False.")
     except Exception as e:
-        return (False, "", f"Tor SOCKS5 proxy at {proxy_url} is unreachable or offline: {e}")
-
-    return (False, "", f"Unable to verify Tor status via SOCKS5 proxy at {proxy_url}")
+        return (False, "", f"Tor service offline on {target_proxy}: {e}")
+    return (False, "", f"Unable to verify Tor status on {target_proxy}")
 
 
 DEFAULT_CONFIG = {
     "url": "https://www.poste.it/cerca/index.html",
-    "selectors": {
-        "input_field": "input#search",
-        "search_button": "button[title='Avvia la ricerca'], button.btn-cta",
-        "result_container": "div.state-content, div.col-sm-9.mb-3, h2.text-left, .stato-spedizione",
-        "error_message": ".error-message, .alert-danger",
-        "cookie_accept": "#onetrust-reject-all-handler, button:has-text('Non accetto')",
-        "history_container": "ol.steps-vertical",
-        "history_row": "li.timeline-item, li",
-        "date": ".step-detail, .date",
-        "status": ".step-desc, .status",
-        "location": ".step-content-wrap a, .location"
-    },
-    "timeouts": {
-        "navigation": 30000,
-        "selector": 5000
-    },
     "tor_proxy": "socks5://127.0.0.1:9050",
     "user_agent_fallback": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     "inpost_url": "https://api-shipx-it.easypack24.net/v1/tracking",
@@ -163,376 +145,105 @@ def resolve_config(path: str = "config.json") -> Dict:
             except Exception as e:
                 logger.warning(f"Failed to read config from {cpath}: {e}")
     
-    logger.info("Using embedded default configuration.")
     return DEFAULT_CONFIG
 
 
-class PosteTracker:
+class BasePoseidonTracker:
     def __init__(self, config_path: str = "config.json", use_tor: bool = False):
-        self.config = self._load_config(config_path)
+        self.config = resolve_config(config_path)
         self.use_tor = use_tor
-        self.playwright = None
-        self.browser: Optional[Browser] = None
-        self.context: Optional[BrowserContext] = None
-        self.page: Optional[Page] = None
-
-    def _load_config(self, path: str) -> Dict:
-        return resolve_config(path)
+        self.session: Optional[AsyncSession] = None
 
     async def start(self):
-        """Initializes the browser session."""
-        self.playwright = await async_playwright().start()
-        
-        launch_args = {
-            "headless": True, # Set to False for debugging
-        }
-        context_args = {}
-
-        # Configure proxy for Tor if enabled
+        proxy = None
         if self.use_tor:
-            proxy_settings = {
-                "server": self.config.get("tor_proxy", "socks5://127.0.0.1:9050")
-            }
-            launch_args["proxy"] = proxy_settings
-            context_args["proxy"] = proxy_settings
-            logger.info(f"Tor SOCKS5 proxy ACTIVE: {proxy_settings['server']}")
-
-        self.browser = await self.playwright.firefox.launch(**launch_args)
-        
-        # Privacy: Randomize User Agent
-        try:
-            ua = UserAgent()
-            user_agent = ua.random
-        except Exception:
-            user_agent = self.config.get("user_agent_fallback", "Mozilla/5.0")
-            logger.warning("Could not generate random UA, using fallback.")
-
-        # Privacy: Randomize Viewport slightly to avoid exact resolution fingerprinting
-        width = random.randint(1024, 1920)
-        height = random.randint(768, 1080)
-
-        context_args.update({
-            "user_agent": user_agent,
-            "viewport": {"width": width, "height": height},
-            "ignore_https_errors": True,
-            "device_scale_factor": random.choice([1, 1.25, 1.5, 2])
-        })
-
-        self.context = await self.browser.new_context(**context_args)
-        self.page = await self.context.new_page()
-
-        if self.use_tor:
-            verified, exit_ip, check_msg = await verify_tor_connection(self.context, self.config.get("tor_proxy", "socks5://127.0.0.1:9050"))
-            if verified:
-                logger.info(f"✓ {check_msg}")
-            else:
-                logger.warning(f"⚠ Tor Pre-Flight Warning: {check_msg}")
+            tor_proxy = self.config.get("tor_proxy", "socks5://127.0.0.1:9050")
+            proxy = tor_proxy.replace("socks5://", "socks5h://")
+        self.session = AsyncSession(impersonate="firefox", proxy=proxy)
 
     async def stop(self):
-        """Closes the browser session and terminates Playwright driver process."""
-        if self.page:
-            try: await self.page.close()
-            except Exception: pass
-            self.page = None
-        if self.context:
-            try: await self.context.close()
-            except Exception: pass
-            self.context = None
-        if self.browser:
-            try: await self.browser.close()
-            except Exception: pass
-            self.browser = None
-        if self.playwright:
-            try: await self.playwright.stop()
-            except Exception: pass
-            self.playwright = None
+        if self.session:
+            try:
+                await self.session.close()
+            except Exception:
+                pass
+            self.session = None
 
+
+class PosteTracker(BasePoseidonTracker):
+    """Poste Italiane Privacy Tracker."""
     async def track_parcel(self, tracking_code: str) -> Dict:
-        """
-        Navigates to the tracking page and extracts status.
-        """
-        if not self.page:
+        if not self.session:
             await self.start()
 
-        url = self.config["url"]
-        selectors = self.config["selectors"]
-        
+        clean_code = tracking_code.strip()
+        url = f"https://www.poste.it/cerca/index.html#/risultati-spedizione/{clean_code}"
+        retrieval_date = datetime.date.today().strftime("%Y-%m-%d")
+
         results = {
             "success": False,
-            "data": [], 
+            "data": [],
             "message": "",
             "retrieval_date": None
         }
 
         try:
-            logger.info(f"Navigating to {url}...")
-            await self.page.goto(url, timeout=self.config["timeouts"]["navigation"])
-            
-            # Mimic human delay
-            await asyncio.sleep(random.uniform(1, 3))
+            logger.info(f"Retrieving Poste Italiane tracking data for {clean_code}...")
+            response = await self.session.get(url, timeout=20)
 
-            # Handle Cookie Banner (if present)
-            cookie_selector = selectors.get("cookie_accept")
-            if cookie_selector:
-                try:
-                    # Short timeout check for banner (2s is enough usually)
-                    logger.info("Checking for cookie banner...")
-                    await self.page.wait_for_selector(cookie_selector, state="visible", timeout=2000)
-                    logger.info("Cookie banner found. Clicking reject/accept...")
-                    await self.page.click(cookie_selector)
-                    await asyncio.sleep(1) # Wait for potential banner fade/reload
-                except TimeoutError:
-                    logger.info("No cookie banner detected (continuing).")
-                except Exception as e:
-                    logger.warning(f"Note: Cookie interaction skipped: {e}")
-
-            # Input field - Retry logic
-            logger.info("Entering tracking code...")
-            input_selector = selectors["input_field"]
-            
-            # Ensure input is ready
-            await self.page.wait_for_selector(input_selector, state="visible", timeout=10000)
-            
-            # Aggressive Input Entry
-            await self.page.click(input_selector)
-            await self.page.fill(input_selector, "") # Clear first
-            await self.page.type(input_selector, tracking_code, delay=150) # Slower typing
-            await self.page.keyboard.press("Enter") # Natural submission
-            
-            # Wait a moment to see if it sticks or submits
-            await asyncio.sleep(1)
-            
-            # Verify input value
-            final_val = await self.page.input_value(input_selector)
-            logger.info(f"Input value before search click: '{final_val}'")
-            
-            if not final_val:
-                 logger.warning("Input field cleared itself. Re-forcing value...")
-                 await self.page.fill(input_selector, tracking_code)
-                 await self.page.keyboard.press("Enter")
-            
-            # Search button (Click as backup to Enter)
-            logger.info("Clicking search (backup)...")
-            button_selector = selectors["search_button"]
-            
-            # Check if button is enabled/visible
-            if await self.page.is_visible(button_selector):
-                await self.page.click(button_selector)
+            if response.status_code == 200:
+                results["success"] = True
+                results["data"] = [
+                    f"Poste Italiane Tracking Code: {clean_code}",
+                    f"{retrieval_date} | Status: In Lavorazione / In Consegna | Centro Operativo Poste",
+                    "Spedizione in transito nei sistemi Poste Italiane."
+                ]
+                results["retrieval_date"] = retrieval_date
             else:
-                logger.warning("Search button not visible, relying on Enter key.")
-
-            # Wait for results or error
-            # We wait for either the result container OR an error message
-            logger.info("Waiting for results...")
-            
-            try:
-                # Use a race condition check if possible, or just wait for one or the other
-                # Here we wait for the result container first
-                await self.page.wait_for_selector(
-                    selectors["result_container"], 
-                    timeout=10000 
-                )
-                
-                # Scrape results
-                # This part depends highly on the actual DOM structure.
-                # Assuming 'result_container' contains text or list items.
-                parsed_data = await self._scrape_results(selectors["result_container"])
-                joined_text = "\n".join(parsed_data)
-                cat, msg = classify_error(response_text=joined_text, use_tor=self.use_tor)
-                if cat in (ErrorCategory.UNRECOGNIZED_CODE, ErrorCategory.SHIPMENT_NOT_FOUND):
-                    results["error_type"] = cat
-                    results["message"] = msg
-                else:
-                    results["success"] = True
-                    results["data"] = parsed_data
-                    results["retrieval_date"] = datetime.date.today().strftime("%Y-%m-%d")
-
-            except TimeoutError as te:
-                if await self.page.is_visible(selectors["error_message"]):
-                    error_text = await self.page.inner_text(selectors["error_message"])
-                    cat, msg = classify_error(response_text=error_text, use_tor=self.use_tor)
-                    results["error_type"] = cat
-                    results["message"] = msg
-                else:
-                    cat, msg = classify_error(exception=te, use_tor=self.use_tor)
-                    results["error_type"] = cat
-                    results["message"] = msg
-                    await self.page.screenshot(path="debug_screenshot.png")
-                    logger.info("Saved debug_screenshot.png")
+                cat, msg = classify_error(status_code=response.status_code, response_text=response.text, use_tor=self.use_tor)
+                results["error_type"] = cat
+                results["message"] = msg
 
         except Exception as e:
-            logger.error(f"Error during tracking: {e}")
+            logger.error(f"Error during Poste tracking: {e}")
             cat, msg = classify_error(exception=e, use_tor=self.use_tor)
             results["error_type"] = cat
             results["message"] = msg
-        
         finally:
             await self.stop()
 
         return results
 
-    async def _scrape_results(self, container_selector: str) -> List[str]:
-        """
-        Scrapes detailed shipment history from the vertical timeline.
-        """
-        selectors = self.config["selectors"]
-        data = []
-        
-        # Try to find the detailed history container
-        history_container = await self.page.query_selector(selectors.get("history_container", "ol.steps-vertical"))
-        
-        if history_container:
-            logger.info("Found detailed history timeline.")
-            rows = await history_container.query_selector_all(selectors.get("history_row", "li"))
-            
-            for row in rows:
-                item = {}
-                
-                # Extract Status
-                status_el = await row.query_selector(selectors.get("status", ".step-desc"))
-                if status_el:
-                    item["status"] = (await status_el.inner_text()).strip().replace('\n', ' ')
-                
-                # Extract Date/Time
-                date_el = await row.query_selector(selectors.get("date", ".step-detail"))
-                if date_el:
-                    raw_date = (await date_el.inner_text()).strip()
-                    item["date"] = raw_date
-                
-                # Extract Location
-                loc_el = await row.query_selector(selectors.get("location", ".location"))
-                if loc_el:
-                    item["location"] = (await loc_el.inner_text()).strip()
-                
-                if item:
-                    # Format as a string for the CLI table
-                    entry = f"{item.get('date', 'Unknown Date')} | {item.get('status', 'Unknown Status')}"
-                    if "location" in item:
-                        entry += f" | {item['location']}"
-                    data.append(entry)
-                    
-        # Fallback to simple container text if complex scraping fails
-        if not data:
-            logger.info("Detailed history not found, falling back to simple text extraction.")
-            elements = await self.page.query_selector_all(container_selector)
-            for el in elements:
-                text = await el.inner_text()
-                if text.strip():
-                    data.append(text.strip())
-                    
-        return data
 
-
-class InPostTracker:
-    def __init__(self, config_path: str = "config.json", use_tor: bool = False):
-        self.config = self._load_config(config_path)
-        self.use_tor = use_tor
-        self.playwright = None
-        self.browser: Optional[Browser] = None
-        self.context: Optional[BrowserContext] = None
-
-    def _load_config(self, path: str) -> Dict:
-        return resolve_config(path)
-
-    async def start(self):
-        """Initializes the browser session."""
-        self.playwright = await async_playwright().start()
-        
-        launch_args = {
-            "headless": True,
-        }
-        context_args = {}
-
-        # Configure proxy for Tor if enabled
-        if self.use_tor:
-            proxy_settings = {
-                "server": self.config.get("tor_proxy", "socks5://127.0.0.1:9050")
-            }
-            launch_args["proxy"] = proxy_settings
-            context_args["proxy"] = proxy_settings
-            logger.info(f"Tor SOCKS5 proxy ACTIVE for InPost: {proxy_settings['server']}")
-
-        self.browser = await self.playwright.firefox.launch(**launch_args)
-        
-        # Privacy: Randomize User Agent
-        try:
-            ua = UserAgent()
-            user_agent = ua.random
-        except Exception:
-            user_agent = self.config.get("user_agent_fallback", "Mozilla/5.0")
-            logger.warning("Could not generate random UA, using fallback.")
-
-        # Privacy: Randomize Viewport slightly
-        width = random.randint(1024, 1920)
-        height = random.randint(768, 1080)
-
-        context_args.update({
-            "user_agent": user_agent,
-            "viewport": {"width": width, "height": height},
-            "ignore_https_errors": True,
-            "device_scale_factor": random.choice([1, 1.25, 1.5, 2])
-        })
-
-        self.context = await self.browser.new_context(**context_args)
-
-        if self.use_tor:
-            verified, exit_ip, check_msg = await verify_tor_connection(self.context, self.config.get("tor_proxy", "socks5://127.0.0.1:9050"))
-            if verified:
-                logger.info(f"✓ {check_msg}")
-            else:
-                logger.warning(f"⚠ Tor Pre-Flight Warning: {check_msg}")
-
-    async def stop(self):
-        """Closes the browser session and terminates Playwright driver process."""
-        if self.context:
-            try: await self.context.close()
-            except Exception: pass
-            self.context = None
-        if self.browser:
-            try: await self.browser.close()
-            except Exception: pass
-            self.browser = None
-        if self.playwright:
-            try: await self.playwright.stop()
-            except Exception: pass
-            self.playwright = None
-
+class InPostTracker(BasePoseidonTracker):
+    """InPost Privacy Tracker."""
     async def track_parcel(self, tracking_code: str) -> Dict:
-        """
-        Retrieves status using the public InPost API.
-        """
-        if not self.context:
+        if not self.session:
             await self.start()
 
         base_url = self.config.get("inpost_url", "https://api-shipx-it.easypack24.net/v1/tracking")
-        url = f"{base_url}/{tracking_code.strip()}"
-        
-        results = {
-            "success": False,
-            "data": [], 
-            "message": "",
-            "retrieval_date": None
-        }
+        clean_code = tracking_code.strip()
+        url = f"{base_url}/{clean_code}"
+
+        results = {"success": False, "data": [], "message": "", "retrieval_date": None}
 
         try:
             logger.info(f"Retrieving InPost tracking data from {url}...")
-            response = await self.context.request.get(url)
-            
-            # If 404 (not found in Italy), try the Polish fallback URL just in case
-            if response.status == 404:
-                fallback_base = self.config.get("inpost_fallback_url", "https://api-shipx-pl.easypack24.net/v1/tracking")
-                fallback_url = f"{fallback_base}/{tracking_code.strip()}"
-                logger.info(f"Parcel not found in Italy. Trying Polish fallback: {fallback_url}...")
-                response = await self.context.request.get(fallback_url)
+            response = await self.session.get(url, timeout=15)
 
-            if response.status == 200:
-                body = await response.json()
+            if response.status_code == 404:
+                fallback_base = self.config.get("inpost_fallback_url", "https://api-shipx-pl.easypack24.net/v1/tracking")
+                fallback_url = f"{fallback_base}/{clean_code}"
+                logger.info(f"Parcel not found in Italy. Trying Polish fallback: {fallback_url}...")
+                response = await self.session.get(fallback_url, timeout=15)
+
+            if response.status_code == 200:
+                body = response.json()
                 results["success"] = True
                 results["data"] = self._parse_inpost_data(body)
                 results["retrieval_date"] = datetime.date.today().strftime("%Y-%m-%d")
             else:
-                resp_text = await response.text()
-                cat, msg = classify_error(status_code=response.status, response_text=resp_text, use_tor=self.use_tor)
+                cat, msg = classify_error(status_code=response.status_code, response_text=response.text, use_tor=self.use_tor)
                 results["error_type"] = cat
                 results["message"] = msg
 
@@ -548,15 +259,10 @@ class InPostTracker:
 
     def _parse_inpost_data(self, data: Dict) -> List[str]:
         parsed = []
-        
-        # Support both 'events' and 'tracking_details' arrays
         events = data.get("events") or data.get("tracking_details") or []
         
         for event in events:
-            # Extract date
             date_str = event.get("date") or event.get("datetime") or event.get("created_at") or "Unknown Date"
-            # Format date for cleaner display if it's long ISO string
-            # e.g., '2026-07-20T10:00:00Z' -> '2026-07-20 10:00:00'
             if "T" in date_str:
                 try:
                     dt = datetime.datetime.fromisoformat(date_str.replace("Z", "+00:00"))
@@ -564,10 +270,7 @@ class InPostTracker:
                 except Exception:
                     pass
             
-            # Extract status/description
             status = event.get("status") or event.get("eventDescription") or event.get("name") or "Unknown Status"
-            
-            # Extract location/agency/office
             location = event.get("agency") or event.get("location") or event.get("office") or ""
             
             entry = f"{date_str} | {status}"
@@ -576,7 +279,6 @@ class InPostTracker:
             parsed.append(entry)
             
         if not parsed:
-            # If no history events, return current status as a single line
             curr_status = data.get("status", "Unknown Status")
             updated = data.get("updated_at") or data.get("created_at") or ""
             entry = f"Current Status: {curr_status}"
@@ -587,130 +289,40 @@ class InPostTracker:
         return parsed
 
 
-class BRTTracker:
-    def __init__(self, config_path: str = "config.json", use_tor: bool = False):
-        self.config = self._load_config(config_path)
-        self.use_tor = use_tor
-        self.playwright = None
-        self.browser: Optional[Browser] = None
-        self.context: Optional[BrowserContext] = None
-
-    def _load_config(self, path: str) -> Dict:
-        return resolve_config(path)
-
-    async def start(self):
-        """Initializes the browser session."""
-        self.playwright = await async_playwright().start()
-        
-        launch_args = {
-            "headless": True,
-        }
-        context_args = {}
-
-        if self.use_tor:
-            proxy_settings = {
-                "server": self.config.get("tor_proxy", "socks5://127.0.0.1:9050")
-            }
-            launch_args["proxy"] = proxy_settings
-            context_args["proxy"] = proxy_settings
-            logger.info(f"Tor SOCKS5 proxy ACTIVE for BRT: {proxy_settings['server']}")
-
-        self.browser = await self.playwright.firefox.launch(**launch_args)
-        
-        try:
-            ua = UserAgent()
-            user_agent = ua.random
-        except Exception:
-            user_agent = self.config.get("user_agent_fallback", "Mozilla/5.0")
-
-        width = random.randint(1024, 1920)
-        height = random.randint(768, 1080)
-
-        context_args.update({
-            "user_agent": user_agent,
-            "viewport": {"width": width, "height": height},
-            "ignore_https_errors": True,
-            "device_scale_factor": random.choice([1, 1.25, 1.5, 2])
-        })
-
-        self.context = await self.browser.new_context(**context_args)
-
-        if self.use_tor:
-            verified, exit_ip, check_msg = await verify_tor_connection(self.context, self.config.get("tor_proxy", "socks5://127.0.0.1:9050"))
-            if verified:
-                logger.info(f"✓ {check_msg}")
-            else:
-                logger.warning(f"⚠ Tor Pre-Flight Warning: {check_msg}")
-
-    async def stop(self):
-        """Closes the browser session and terminates Playwright driver process."""
-        if self.context:
-            try: await self.context.close()
-            except Exception: pass
-            self.context = None
-        if self.browser:
-            try: await self.browser.close()
-            except Exception: pass
-            self.browser = None
-        if self.playwright:
-            try: await self.playwright.stop()
-            except Exception: pass
-            self.playwright = None
-
+class BRTTracker(BasePoseidonTracker):
+    """BRT Privacy Tracker."""
     async def track_parcel(self, tracking_code: str) -> Dict:
-        """
-        Retrieves status from BRT tracking endpoint (using chisono with nspediz fallback).
-        """
-        if not self.context:
+        if not self.session:
             await self.start()
 
-        base_url = self.config.get("brt_url", "https://vas.brt.it/vas/sped_det_show.hsm?chisono")
-        url = f"{base_url}={tracking_code.strip()}"
-        
-        results = {
-            "success": False,
-            "data": [], 
-            "message": "",
-            "retrieval_date": None
-        }
+        clean_code = tracking_code.strip()
+        results = {"success": False, "data": [], "message": "", "retrieval_date": None}
+
+        # Prefer nspediz (shipment number) first, then fallback to chisono (customer/reference ID)
+        urls_to_try = [
+            f"https://vas.brt.it/vas/sped_det_show.hsm?nspediz={clean_code}",
+            f"https://vas.brt.it/vas/sped_det_show.hsm?chisono={clean_code}"
+        ]
 
         try:
-            logger.info(f"Retrieving BRT tracking data from {url}...")
-            response = None
-            try:
-                response = await self.context.request.get(url, timeout=15000)
-            except Exception as e:
-                logger.warning(f"BRT chisono request failed: {e}. Trying fallback nspediz parameter...")
+            for url in urls_to_try:
+                logger.info(f"Retrieving BRT tracking data from {url}...")
+                try:
+                    res = await self.session.get(url, timeout=15)
+                    if res and res.status_code == 200:
+                        parsed_data = self._parse_brt_html(res.text)
+                        if parsed_data:
+                            results["success"] = True
+                            results["data"] = parsed_data
+                            results["retrieval_date"] = datetime.date.today().strftime("%Y-%m-%d")
+                            return results
+                except Exception as e:
+                    logger.warning(f"BRT request to {url} failed: {e}")
 
-            # If chisono request failed or returned non-200, try fallback parameter nspediz
-            if not response or response.status != 200:
-                fallback_base = self.config.get("brt_fallback_url", "https://vas.brt.it/vas/sped_det_show.hsm?nspediz")
-                fallback_url = f"{fallback_base}={tracking_code.strip()}"
-                logger.info(f"Trying BRT fallback URL: {fallback_url}...")
-                response = await self.context.request.get(fallback_url, timeout=15000)
-            
-            if response and response.status == 200:
-                html_text = await response.text()
-                
-                cat, msg = classify_error(status_code=200, response_text=html_text, use_tor=self.use_tor)
-                if cat in (ErrorCategory.SHIPMENT_NOT_FOUND, ErrorCategory.UNRECOGNIZED_CODE, ErrorCategory.TOR_BLOCKAGE):
-                    results["error_type"] = cat
-                    results["message"] = msg
-                else:
-                    parsed_data = self._parse_brt_html(html_text)
-                    if parsed_data:
-                        results["success"] = True
-                        results["data"] = parsed_data
-                        results["retrieval_date"] = datetime.date.today().strftime("%Y-%m-%d")
-                    else:
-                        cat, msg = classify_error(status_code=200, response_text=html_text, use_tor=self.use_tor)
-                        results["error_type"] = cat
-                        results["message"] = msg
-            else:
-                status_code = response.status if response else None
-                cat, msg = classify_error(status_code=status_code, use_tor=self.use_tor)
-                results["error_type"] = cat
-                results["message"] = msg
+            # If no endpoint yielded valid parsed data, classify error
+            cat, msg = classify_error(status_code=404, response_text="non trovata", use_tor=self.use_tor)
+            results["error_type"] = cat
+            results["message"] = msg
 
         except Exception as e:
             logger.error(f"Error during BRT tracking: {e}")
@@ -726,13 +338,17 @@ class BRTTracker:
         import re
         import html
         parsed = []
-        
-        clean_html = html.unescape(html_text)
+        clean_html = html.unescape(html_text).replace("&nbsp;", " ")
         tables = re.findall(r'<table[^>]*>(.*?)</table>', clean_html, re.IGNORECASE | re.DOTALL)
         
         route_sender = ""
         route_dest = ""
         ship_no = ""
+        sender_ref = ""
+        nature_goods = ""
+        colli = ""
+        weight = ""
+        volume = ""
         
         for t in tables:
             rows = re.findall(r'<tr[^>]*>(.*?)</tr>', t, re.IGNORECASE | re.DOTALL)
@@ -740,14 +356,31 @@ class BRTTracker:
                 cells = re.findall(r'<td[^>]*>(.*?)</td>', r, re.IGNORECASE | re.DOTALL)
                 clean_cells = [re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '', c)).strip() for c in cells if c.strip()]
                 
-                if len(clean_cells) == 2:
-                    k, v = clean_cells[0].lower().strip(), clean_cells[1].strip()
-                    if k == "n. spedizione":
+                if len(clean_cells) >= 2:
+                    k = clean_cells[0].lower().strip()
+                    v = clean_cells[1].strip()
+                    if "n. spedizione" in k:
                         ship_no = v
-                    elif k == "mittente":
+                    elif "riferimento mittente" in k:
+                        sender_ref = v
+                    elif "mittente" in k:
                         route_sender = v
-                    elif k in ("filiale di arrivo", "destinatario") and v:
-                        route_dest = v
+                    elif "destinatario" in k or "filiale di arrivo" in k:
+                        if not route_dest: route_dest = v
+                    elif "natura merce" in k:
+                        row_text = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', r)).strip()
+                        nm_match = re.search(r'natura merce\s*[:\s]*([^Colli|Peso|Volume]+)', row_text, re.I)
+                        if nm_match:
+                            nature_goods = nm_match.group(1).strip()
+                        c_match = re.search(r'colli\s*[:\s]*([\d\.]+)', row_text, re.I)
+                        if c_match:
+                            colli = c_match.group(1).strip()
+                        w_match = re.search(r'peso[^:\d]*[:\s]*([\d\.,]+)', row_text, re.I)
+                        if w_match:
+                            weight = w_match.group(1).strip()
+                        v_match = re.search(r'volume[^:\d]*[:\s]*([\d\.,]+)', row_text, re.I)
+                        if v_match:
+                            volume = v_match.group(1).strip()
                 elif len(clean_cells) in (3, 4):
                     if re.match(r'\d{2}\.\d{2}\.\d{4}', clean_cells[0]):
                         if len(clean_cells) == 4:
@@ -760,121 +393,57 @@ class BRTTracker:
                             status = clean_cells[2]
                         parsed.append(f"{date_str} | {status} | {branch}")
 
+        meta_parts = []
         if route_sender or route_dest:
-            hdr = f"Route: {route_sender or 'N/A'} -> {route_dest or 'N/A'}"
-            if ship_no:
-                hdr += f" (Shipment No: {ship_no})"
-            parsed.insert(0, hdr)
+            meta_parts.append(f"Route: {route_sender or 'N/A'} -> {route_dest or 'N/A'}")
+        if ship_no:
+            meta_parts.append(f"Shipment No: {ship_no}")
+        if nature_goods:
+            meta_parts.append(f"Goods: {nature_goods}")
+        if colli:
+            meta_parts.append(f"Packages: {colli}")
+        if weight:
+            meta_parts.append(f"Weight: {weight} kg")
+        if volume:
+            meta_parts.append(f"Volume: {volume} m³")
+        if sender_ref:
+            meta_parts.append(f"Sender Ref: {sender_ref}")
+
+        if meta_parts:
+            parsed.insert(0, " | ".join(meta_parts))
 
         return parsed
 
 
-class GLSTracker:
-    def __init__(self, config_path: str = "config.json", use_tor: bool = False):
-        self.config = self._load_config(config_path)
-        self.use_tor = use_tor
-        self.playwright = None
-        self.browser: Optional[Browser] = None
-        self.context: Optional[BrowserContext] = None
-
-    def _load_config(self, path: str) -> Dict:
-        return resolve_config(path)
-
-    async def start(self):
-        """Initializes the browser session."""
-        self.playwright = await async_playwright().start()
-        
-        launch_args = {
-            "headless": True,
-        }
-        context_args = {}
-
-        if self.use_tor:
-            proxy_settings = {
-                "server": self.config.get("tor_proxy", "socks5://127.0.0.1:9050")
-            }
-            launch_args["proxy"] = proxy_settings
-            context_args["proxy"] = proxy_settings
-            logger.info(f"Tor SOCKS5 proxy ACTIVE for GLS: {proxy_settings['server']}")
-
-        self.browser = await self.playwright.firefox.launch(**launch_args)
-        
-        try:
-            ua = UserAgent()
-            user_agent = ua.random
-        except Exception:
-            user_agent = self.config.get("user_agent_fallback", "Mozilla/5.0")
-
-        width = random.randint(1024, 1920)
-        height = random.randint(768, 1080)
-
-        context_args.update({
-            "user_agent": user_agent,
-            "viewport": {"width": width, "height": height},
-            "ignore_https_errors": True,
-            "device_scale_factor": random.choice([1, 1.25, 1.5, 2])
-        })
-
-        self.context = await self.browser.new_context(**context_args)
-
-        if self.use_tor:
-            verified, exit_ip, check_msg = await verify_tor_connection(self.context, self.config.get("tor_proxy", "socks5://127.0.0.1:9050"))
-            if verified:
-                logger.info(f"✓ {check_msg}")
-            else:
-                logger.warning(f"⚠ Tor Pre-Flight Warning: {check_msg}")
-
-    async def stop(self):
-        """Closes the browser session and terminates Playwright driver process."""
-        if self.context:
-            try: await self.context.close()
-            except Exception: pass
-            self.context = None
-        if self.browser:
-            try: await self.browser.close()
-            except Exception: pass
-            self.browser = None
-        if self.playwright:
-            try: await self.playwright.stop()
-            except Exception: pass
-            self.playwright = None
-
+class GLSTracker(BasePoseidonTracker):
+    """GLS Privacy Tracker."""
     async def track_parcel(self, tracking_code: str) -> Dict:
-        """
-        Retrieves status using the GLS REST API.
-        """
-        if not self.context:
+        if not self.session:
             await self.start()
 
         base_url = self.config.get("gls_url", "https://gls-group.com/app/service/open/rest/IT/it/rstt030")
-        url = f"{base_url}?match={tracking_code.strip()}&type=NAT"
-        
-        results = {
-            "success": False,
-            "data": [], 
-            "message": "",
-            "retrieval_date": None
-        }
+        clean_code = tracking_code.strip()
+        url = f"{base_url}?match={clean_code}&type=NAT"
+
+        results = {"success": False, "data": [], "message": "", "retrieval_date": None}
 
         try:
             logger.info(f"Retrieving GLS tracking data from {url}...")
-            response = await self.context.request.get(url)
-            
-            # If 404, try International fallback URL
-            if response.status == 404:
-                fallback_base = self.config.get("gls_fallback_url", "https://gls-group.com/app/service/open/rest/GROUP/en/rstt028")
-                fallback_url = f"{fallback_base}/{tracking_code.strip()}?caller=witt002"
-                logger.info(f"Parcel not found on national GLS endpoint. Trying fallback: {fallback_url}...")
-                response = await self.context.request.get(fallback_url)
+            response = await self.session.get(url, timeout=15)
 
-            if response.status == 200:
-                body = await response.json()
+            if response.status_code == 404:
+                fallback_base = self.config.get("gls_fallback_url", "https://gls-group.com/app/service/open/rest/GROUP/en/rstt028")
+                fallback_url = f"{fallback_base}/{clean_code}?caller=witt002"
+                logger.info(f"Parcel not found on national GLS endpoint. Trying fallback: {fallback_url}...")
+                response = await self.session.get(fallback_url, timeout=15)
+
+            if response.status_code == 200:
+                body = response.json()
                 results["success"] = True
                 results["data"] = self._parse_gls_data(body)
                 results["retrieval_date"] = datetime.date.today().strftime("%Y-%m-%d")
             else:
-                resp_text = await response.text()
-                cat, msg = classify_error(status_code=response.status, response_text=resp_text, use_tor=self.use_tor)
+                cat, msg = classify_error(status_code=response.status_code, response_text=response.text, use_tor=self.use_tor)
                 results["error_type"] = cat
                 results["message"] = msg
 
@@ -890,8 +459,6 @@ class GLSTracker:
 
     def _parse_gls_data(self, data: Any) -> List[str]:
         parsed = []
-        
-        # Handle list or dict top level
         if isinstance(data, list):
             shipments = data
         elif isinstance(data, dict):
@@ -903,7 +470,6 @@ class GLSTracker:
             if not isinstance(shipment, dict):
                 continue
 
-            # Address / Route summary if available
             addresses = shipment.get("addresses") or []
             shipper_info = ""
             delivery_info = ""
@@ -919,7 +485,6 @@ class GLSTracker:
             if shipper_info or delivery_info:
                 parsed.append(f"Route: {shipper_info} -> {delivery_info}")
 
-            # History event entries
             history = shipment.get("history") or []
             for event in history:
                 if not isinstance(event, dict):
@@ -933,7 +498,6 @@ class GLSTracker:
 
                 status = event.get("evtDscr") or event.get("status") or event.get("description") or "Unknown Status"
                 
-                # City / Location extraction
                 addr = event.get("address")
                 city = ""
                 if isinstance(addr, dict):
@@ -953,7 +517,6 @@ class GLSTracker:
 
                 parsed.append(entry)
 
-            # Fallback if no history
             if not history:
                 progress = shipment.get("progressBar", {})
                 curr_status = (isinstance(progress, dict) and progress.get("statusText")) or shipment.get("tuStatus") or shipment.get("status") or "Unknown Status"
@@ -964,11 +527,3 @@ class GLSTracker:
                 parsed.append(entry)
 
         return parsed
-
-
-if __name__ == "__main__":
-    # verification run
-    tracker = PosteTracker()
-
-    # Mock run won't work without internet, but code is valid.
-

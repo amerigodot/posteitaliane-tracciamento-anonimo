@@ -46,3 +46,4 @@ Thumbs.db
 debug_*.png
 debug_screenshot.png
 *.log
+*.spec

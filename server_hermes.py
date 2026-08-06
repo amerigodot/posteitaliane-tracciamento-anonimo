@@ -133,7 +133,7 @@ class HermesRequestHandler(BaseHTTPRequestHandler):
             tor_verified = False
             exit_ip = ""
             if use_tor:
-                tor_verified, exit_ip, _ = await verify_tor_connection(tracker.context)
+                tor_verified, exit_ip, _ = await verify_tor_connection(tracker.config.get("tor_proxy", "socks5://127.0.0.1:9050"))
 
             result = await tracker.track_parcel(code)
             result["carrier"] = carrier
@@ -155,13 +155,32 @@ class HermesRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         sys.stderr.write("[%s] %s\n" % (self.log_date_time_string(), format % args))
 
+class ReusableHTTPServer(HTTPServer):
+    allow_reuse_address = True
+
 def run_hermes_server(host="127.0.0.1", port=8090, open_browser=True):
-    server_address = (host, port)
-    httpd = HTTPServer(server_address, HermesRequestHandler)
-    url = f"http://{host}:{port}"
+    httpd = None
+    actual_port = port
+    for p in range(port, port + 20):
+        try:
+            httpd = ReusableHTTPServer((host, p), HermesRequestHandler)
+            actual_port = p
+            break
+        except OSError as e:
+            if e.errno in (48, 98) or "already in use" in str(e).lower():
+                continue
+            raise e
+
+    if not httpd:
+        print(f"[ERROR] Could not bind to any port in range {port}-{port+19}.")
+        sys.exit(1)
+
+    url = f"http://{host}:{actual_port}"
     print(f"\n=======================================================")
     print(f"⚡ HERMES US Courier Privacy Tracker Active at:")
     print(f"   {url}")
+    if actual_port != port:
+        print(f"   (Notice: Default port {port} in use, bound to {actual_port})")
     print(f"=======================================================\n")
     
     if open_browser:
@@ -170,11 +189,23 @@ def run_hermes_server(host="127.0.0.1", port=8090, open_browser=True):
             webbrowser.open(url)
         threading.Thread(target=_open, daemon=True).start()
 
+    def shutdown_handler(signum=None, frame=None):
+        print("\nShutting down Hermes Web Dashboard cleanly...")
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+        try:
+            httpd.server_close()
+        except Exception:
+            pass
+        sys.exit(0)
+
+    import signal
+    signal.signal(signal.SIGINT, shutdown_handler)
+    signal.signal(signal.SIGTERM, shutdown_handler)
+
     try:
         httpd.serve_forever()
-    except KeyboardInterrupt:
-        print("\nShutting down Hermes Web Dashboard.")
-        httpd.server_close()
+    except (KeyboardInterrupt, SystemExit):
+        shutdown_handler()
 
 def main():
     parser = argparse.ArgumentParser(description="Hermes Web Dashboard Server")

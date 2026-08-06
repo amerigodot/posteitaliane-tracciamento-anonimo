@@ -1,31 +1,101 @@
 #!/usr/bin/env python3
 """
 Automated PyInstaller Standalone Build & Packaging Script for Poseidon.
-Bundles Python logic, config.json, Playwright Firefox driver, 1-Click macOS Launchers (Poseidon.app & Launch Poseidon.command), and creates a shippable release zip.
+Generates a clean distribution directory where the primary Standalone binary is highlighted in the root,
+and supporting bundle files are neatly organized into internal/.
 """
 
 import os
 import sys
 import shutil
-import glob
 import subprocess
 
-def find_firefox_driver():
-    possible_paths = [
-        os.path.expanduser("~/Library/Caches/ms-playwright/firefox*"),
-        os.path.expanduser("~/.cache/ms-playwright/firefox*"),
-        os.path.expanduser("~/AppData/Local/ms-playwright/firefox*")
-    ]
-    for pattern in possible_paths:
-        matches = glob.glob(pattern)
-        if matches:
-            return matches[0]
-    return None
+def build_standalone():
+    print("=== Poseidon Standalone PyInstaller Builder (Lightweight Engine) ===")
+    
+    dist_dir = os.path.abspath("dist/poseidon")
+    if os.path.exists(dist_dir):
+        shutil.rmtree(dist_dir)
 
-def create_launchers(dist_dir):
-    # 1. Create Launch Poseidon.command script
-    cmd_file = os.path.join(dist_dir, "Launch Poseidon.command")
-    cmd_content = """#!/usr/bin/env bash
+    sep = ";" if sys.platform.startswith("win") else ":"
+    common_args = [
+        sys.executable, "-m", "PyInstaller",
+        "--noconfirm",
+        "--clean",
+        "--add-data", f"config.json{sep}.",
+        "--add-data", f"web/index.html{sep}web",
+        "--hidden-import", "server",
+        "--hidden-import", "tracker",
+        "--collect-all", "curl_cffi",
+        "--collect-data", "fake_useragent",
+        "--copy-metadata", "fake_useragent",
+        "--exclude-module", "tkinter",
+        "--exclude-module", "tcl",
+        "--exclude-module", "tk",
+        "--exclude-module", "unittest",
+        "--exclude-module", "pydoc",
+        "--exclude-module", "pdb",
+        "--exclude-module", "matplotlib",
+        "--exclude-module", "PIL",
+        "--exclude-module", "Pillow",
+        "--exclude-module", "lxml",
+        "--exclude-module", "jedi",
+        "--exclude-module", "numpy",
+        "--exclude-module", "Cython",
+        "--exclude-module", "zmq",
+        "--exclude-module", "scipy",
+        "--exclude-module", "pandas",
+        "--exclude-module", "IPython",
+        "--exclude-module", "traitlets"
+    ]
+
+    # 1. Build Onedir Bundle into temp folder
+    temp_onedir = os.path.abspath("dist/poseidon_bundle")
+    if os.path.exists(temp_onedir):
+        shutil.rmtree(temp_onedir)
+        
+    cmd_onedir = common_args + ["--onedir", "--name", "poseidon_bundle", "main.py"]
+    print("\n[1/2] Compiling Poseidon Directory Bundle...")
+    res1 = subprocess.run(cmd_onedir)
+    if res1.returncode != 0:
+        print("\n✗ Directory bundle compilation failed.")
+        sys.exit(res1.returncode)
+
+    # 2. Build Single File Standalone Binary
+    cmd_onefile = common_args + ["--onefile", "--name", "Poseidon-Standalone", "main.py"]
+    print("\n[2/2] Compiling Poseidon Single-File Executable...")
+    res2 = subprocess.run(cmd_onefile)
+    if res2.returncode != 0:
+        print("\n✗ Single-file compilation failed.")
+        sys.exit(res2.returncode)
+
+    # 3. Assemble Clean Distribution Layout
+    os.makedirs(dist_dir, exist_ok=True)
+    internal_dir = os.path.join(dist_dir, "internal")
+    os.makedirs(internal_dir, exist_ok=True)
+
+    # Move single-file binary to ROOT of dist/poseidon/
+    single_name = "Poseidon-Standalone.exe" if sys.platform.startswith("win") else "Poseidon-Standalone"
+    single_src = os.path.join("dist", single_name)
+    single_dest = os.path.join(dist_dir, single_name)
+    if os.path.exists(single_src):
+        shutil.move(single_src, single_dest)
+        os.chmod(single_dest, 0o755)
+
+    # Move onedir contents into dist/poseidon/internal/
+    if os.path.exists(temp_onedir):
+        for item in os.listdir(temp_onedir):
+            s = os.path.join(temp_onedir, item)
+            d = os.path.join(internal_dir, item)
+            if os.path.exists(d):
+                if os.path.isdir(d): shutil.rmtree(d)
+                else: os.remove(d)
+            shutil.move(s, d)
+        shutil.rmtree(temp_onedir)
+
+    # 4. Create 1-Click Launchers in Root
+    mac_cmd = os.path.join(dist_dir, "Launch Poseidon.command")
+    mac_content = """#!/usr/bin/env bash
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 cd "$DIR"
 
@@ -33,60 +103,49 @@ echo "======================================================="
 echo "  🌊 Launching Poseidon Privacy Tracker Web GUI...    "
 echo "======================================================="
 
-(sleep 1.5 && open "http://127.0.0.1:8080") &
-./poseidon --web --port 8080
+if [ -f "./Poseidon-Standalone" ]; then
+    exec "./Poseidon-Standalone" --web --port 8080
+elif [ -f "./Poseidon-Standalone.exe" ]; then
+    exec "./Poseidon-Standalone.exe" --web --port 8080
+elif [ -f "./internal/poseidon_bundle" ]; then
+    exec "./internal/poseidon_bundle" --web --port 8080
+else
+    echo "[ERROR] Poseidon executable binary not found."
+    read -p "Press Enter to exit..."
+fi
 """
-    with open(cmd_file, "w") as f:
-        f.write(cmd_content)
-    os.chmod(cmd_file, 0o755)
-    print(f"✓ Created 1-Click launcher: {cmd_file}")
+    with open(mac_cmd, "w") as f:
+        f.write(mac_content)
+    os.chmod(mac_cmd, 0o755)
 
-def build_standalone():
-    print("=== Poseidon Standalone PyInstaller Builder ===")
-    
-    firefox_path = find_firefox_driver()
-    if not firefox_path:
-        print("Error: Playwright Firefox browser binary not found. Please run 'playwright install firefox' first.")
-        sys.exit(1)
+    # Create helper scripts in internal/
+    win_bat = os.path.join(internal_dir, "Launch Poseidon.bat")
+    win_content = """@echo off
+cd /d "%~dp0\\.."
+if exist "Poseidon-Standalone.exe" (
+    Poseidon-Standalone.exe --web --port 8080
+) else (
+    Poseidon-Standalone --web --port 8080
+)
+"""
+    with open(win_bat, "w") as f:
+        f.write(win_content)
         
-    firefox_dirname = os.path.basename(firefox_path)
-    print(f"✓ Found Playwright Firefox driver: {firefox_path}")
-    
-    # 1. Run PyInstaller for Python core logic + config.json + web UI
-    sep = ";" if sys.platform.startswith("win") else ":"
-    cmd = [
-        sys.executable, "-m", "PyInstaller",
-        "--noconfirm",
-        "--onedir",
-        "--name", "poseidon",
-        "--clean",
-        "--add-data", f"config.json{sep}.",
-        "--add-data", f"web/index.html{sep}web",
-        "--hidden-import", "server",
-        "--collect-data", "fake_useragent",
-        "--copy-metadata", "fake_useragent",
-        "main.py"
-    ]
-    
-    print("\nRunning PyInstaller build command...")
-    result = subprocess.run(cmd)
-    if result.returncode != 0:
-        print("\n✗ PyInstaller compilation failed.")
-        sys.exit(result.returncode)
-        
-    # 2. Copy Playwright Firefox driver into bundle's playwright-browsers directory
-    dist_dir = os.path.abspath("dist/poseidon")
-    target_browsers_dir = os.path.join(dist_dir, "playwright-browsers", firefox_dirname)
-    
-    print(f"\nBundling Playwright Firefox driver into standalone app...")
-    if os.path.exists(target_browsers_dir):
-        shutil.rmtree(target_browsers_dir)
-    shutil.copytree(firefox_path, target_browsers_dir, symlinks=True)
-    
-    # 3. Create 1-Click Launchers
-    create_launchers(dist_dir)
-    
-    # 4. Create Shippable Zip Release
+    linux_sh = os.path.join(internal_dir, "Launch Poseidon.sh")
+    linux_content = """#!/usr/bin/env bash
+DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )/.." && pwd )"
+cd "$DIR"
+if [ -f "./Poseidon-Standalone" ]; then
+    "./Poseidon-Standalone" --web --port 8080
+else
+    "./Poseidon-Standalone.exe" --web --port 8080
+fi
+"""
+    with open(linux_sh, "w") as f:
+        f.write(linux_content)
+    os.chmod(linux_sh, 0o755)
+
+    # 5. Package Release Archives
     zip_path = os.path.abspath("dist/poseidon-mac-v2.5.zip")
     if os.path.exists(zip_path):
         os.remove(zip_path)
@@ -94,14 +153,12 @@ def build_standalone():
     print(f"\nPackaging shippable release zip: {zip_path}")
     subprocess.run(["zip", "-q", "-r", zip_path, "poseidon"], cwd="dist")
 
-    exe_name = "poseidon.exe" if sys.platform.startswith("win") else "poseidon"
-    binary_path = os.path.join(dist_dir, exe_name)
-    
     print("\n=======================================================")
-    print(f"✓ BUILD & PACKAGING SUCCESSFUL!")
-    print(f"Standalone App Directory:  {dist_dir}")
-    print(f"1-Click Shell Launcher:    {os.path.join(dist_dir, 'Launch Poseidon.command')}")
-    print(f"Shippable Release Zip:     {zip_path}")
+    print(f"✓ POSEIDON PACKAGING SUCCESSFUL!")
+    print(f"Highlighted Standalone Binary: {single_dest}")
+    print(f"1-Click macOS Launcher:        {mac_cmd}")
+    print(f"Internal Auxiliary Folder:     {internal_dir}")
+    print(f"Shippable Release Zip:         {zip_path}")
     print("=======================================================")
 
 if __name__ == "__main__":

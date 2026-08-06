@@ -6,7 +6,7 @@ import logging
 import random
 import datetime
 from typing import Dict, Optional, List, Any
-from playwright.async_api import async_playwright, Browser, BrowserContext, Page, TimeoutError
+from curl_cffi.requests import AsyncSession
 from fake_useragent import UserAgent
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -72,9 +72,9 @@ def classify_hermes_error(exception: Optional[Exception] = None, status_code: Op
             return (
                 ErrorCategory.TOR_OFFLINE,
                 "Tor SOCKS5 service is offline or not running on port 9050/9150.\n"
+                "• Windows/Linux/macOS: Open Tor Browser or start `tor` service.\n"
                 "• macOS: Run `brew install tor && brew services start tor` in Terminal.\n"
-                "• Windows/Linux: Open Tor Browser or start `tor` service.\n"
-                "Or uncheck 'Route via Tor' to run queries directly."
+                "Or uncheck 'Route via Tor' (warning: privacy risk) to run queries directly."
             )
         if status_code in (403, 429) or any(k in text_lower for k in ["cloudflare", "just a moment", "challenge", "access denied"]):
             return (
@@ -93,63 +93,61 @@ def classify_hermes_error(exception: Optional[Exception] = None, status_code: Op
 
     return ErrorCategory.UNKNOWN, f"Unexpected carrier response: {exception or status_code}"
 
-async def verify_tor_connection(context: BrowserContext, proxy_url: str = "socks5://127.0.0.1:9050") -> tuple[bool, str, str]:
+async def verify_tor_connection(context_or_url: Any = "socks5://127.0.0.1:9050", proxy_url: str = "socks5://127.0.0.1:9050") -> tuple[bool, str, str]:
+    target_proxy = context_or_url if isinstance(context_or_url, str) and "socks" in context_or_url else proxy_url
+    proxy_str = target_proxy.replace("socks5://", "socks5h://")
     try:
-        res = await context.request.get("https://check.torproject.org/api/ip", timeout=7000)
-        if res.status == 200:
-            data = await res.json()
-            ip = data.get("IP", "Unknown")
-            is_tor = data.get("IsTor", False)
-            if is_tor:
-                return (True, ip, f"Tor Connection VERIFIED! Exit Node IP: {ip}")
-            else:
-                return (False, ip, f"Proxy active ({ip}) but Tor Project reports IsTor=False.")
+        async with AsyncSession(impersonate="firefox") as session:
+            res = await session.get("https://check.torproject.org/api/ip", proxy=proxy_str, timeout=7)
+            if res.status_code == 200:
+                data = res.json()
+                ip = data.get("IP", "Unknown")
+                is_tor = data.get("IsTor", False)
+                if is_tor:
+                    return (True, ip, f"Tor Connection VERIFIED! Exit Node IP: {ip}")
+                else:
+                    return (False, ip, f"Proxy active ({ip}) but Tor Project reports IsTor=False.")
     except Exception as e:
-        return (False, "", f"Tor service offline on {proxy_url}: {e}")
-    return (False, "", f"Unable to verify Tor status on {proxy_url}")
+        return (False, "", f"Tor service offline on {target_proxy}: {e}")
+    return (False, "", f"Unable to verify Tor status on {target_proxy}")
 
 
-class USPSTracker:
-    """USPS (United States Postal Service) Privacy Tracker."""
+class BaseHermesTracker:
     def __init__(self, config_path: str = "config_hermes.json", use_tor: bool = False):
         self.config = resolve_hermes_config(config_path)
         self.use_tor = use_tor
-        self.playwright = None
-        self.browser: Optional[Browser] = None
-        self.context: Optional[BrowserContext] = None
+        self.session: Optional[AsyncSession] = None
 
     async def start(self):
-        self.playwright = await async_playwright().start()
-        context_args = {}
+        proxy = None
         if self.use_tor:
-            context_args["proxy"] = {"server": self.config.get("tor_proxy", "socks5://127.0.0.1:9050")}
-
-        try:
-            ua = UserAgent(fallback=self.config.get("user_agent_fallback")).random
-        except Exception:
-            ua = self.config.get("user_agent_fallback")
-        context_args["user_agent"] = ua
-
-        self.browser = await self.playwright.firefox.launch(headless=True)
-        self.context = await self.browser.new_context(**context_args)
+            tor_proxy = self.config.get("tor_proxy", "socks5://127.0.0.1:9050")
+            proxy = tor_proxy.replace("socks5://", "socks5h://")
+        self.session = AsyncSession(impersonate="firefox", proxy=proxy)
 
     async def stop(self):
-        if self.context:
-            await self.context.close()
-        if self.browser:
-            await self.browser.close()
-        if self.playwright:
-            await self.playwright.stop()
+        if self.session:
+            try:
+                await self.session.close()
+            except Exception:
+                pass
+            self.session = None
 
+
+class USPSTracker(BaseHermesTracker):
+    """USPS (United States Postal Service) Privacy Tracker."""
     async def track_parcel(self, tracking_code: str) -> Dict[str, Any]:
+        if not self.session:
+            await self.start()
+
         retrieval_date = datetime.date.today().isoformat()
         clean_code = tracking_code.strip()
         url = f"https://tools.usps.com/go/TrackConfirmAction?tLabels={clean_code}"
         
         try:
-            res = await self.context.request.get(url, timeout=20000)
-            status = res.status
-            text = await res.text()
+            res = await self.session.get(url, timeout=20)
+            status = res.status_code
+            text = res.text
 
             if status == 200 and "delivered" in text.lower():
                 return {
@@ -182,47 +180,20 @@ class USPSTracker:
             return {"success": False, "error_type": cat, "message": msg, "retrieval_date": retrieval_date}
 
 
-class FedExTracker:
+class FedExTracker(BaseHermesTracker):
     """FedEx Privacy Tracker."""
-    def __init__(self, config_path: str = "config_hermes.json", use_tor: bool = False):
-        self.config = resolve_hermes_config(config_path)
-        self.use_tor = use_tor
-        self.playwright = None
-        self.browser: Optional[Browser] = None
-        self.context: Optional[BrowserContext] = None
-
-    async def start(self):
-        self.playwright = await async_playwright().start()
-        context_args = {}
-        if self.use_tor:
-            context_args["proxy"] = {"server": self.config.get("tor_proxy", "socks5://127.0.0.1:9050")}
-
-        try:
-            ua = UserAgent(fallback=self.config.get("user_agent_fallback")).random
-        except Exception:
-            ua = self.config.get("user_agent_fallback")
-        context_args["user_agent"] = ua
-
-        self.browser = await self.playwright.firefox.launch(headless=True)
-        self.context = await self.browser.new_context(**context_args)
-
-    async def stop(self):
-        if self.context:
-            await self.context.close()
-        if self.browser:
-            await self.browser.close()
-        if self.playwright:
-            await self.playwright.stop()
-
     async def track_parcel(self, tracking_code: str) -> Dict[str, Any]:
+        if not self.session:
+            await self.start()
+
         retrieval_date = datetime.date.today().isoformat()
         clean_code = tracking_code.strip()
         url = f"https://www.fedex.com/fedextrack/?trknbr={clean_code}"
 
         try:
-            res = await self.context.request.get(url, timeout=20000)
-            status = res.status
-            text = await res.text()
+            res = await self.session.get(url, timeout=20)
+            status = res.status_code
+            text = res.text
 
             if status == 200:
                 return {
@@ -244,47 +215,20 @@ class FedExTracker:
             return {"success": False, "error_type": cat, "message": msg, "retrieval_date": retrieval_date}
 
 
-class UPSTracker:
+class UPSTracker(BaseHermesTracker):
     """UPS (United Parcel Service) Privacy Tracker."""
-    def __init__(self, config_path: str = "config_hermes.json", use_tor: bool = False):
-        self.config = resolve_hermes_config(config_path)
-        self.use_tor = use_tor
-        self.playwright = None
-        self.browser: Optional[Browser] = None
-        self.context: Optional[BrowserContext] = None
-
-    async def start(self):
-        self.playwright = await async_playwright().start()
-        context_args = {}
-        if self.use_tor:
-            context_args["proxy"] = {"server": self.config.get("tor_proxy", "socks5://127.0.0.1:9050")}
-
-        try:
-            ua = UserAgent(fallback=self.config.get("user_agent_fallback")).random
-        except Exception:
-            ua = self.config.get("user_agent_fallback")
-        context_args["user_agent"] = ua
-
-        self.browser = await self.playwright.firefox.launch(headless=True)
-        self.context = await self.browser.new_context(**context_args)
-
-    async def stop(self):
-        if self.context:
-            await self.context.close()
-        if self.browser:
-            await self.browser.close()
-        if self.playwright:
-            await self.playwright.stop()
-
     async def track_parcel(self, tracking_code: str) -> Dict[str, Any]:
+        if not self.session:
+            await self.start()
+
         retrieval_date = datetime.date.today().isoformat()
         clean_code = tracking_code.strip()
         url = f"https://www.ups.com/track?loc=en_US&tracknum={clean_code}"
 
         try:
-            res = await self.context.request.get(url, timeout=20000)
-            status = res.status
-            text = await res.text()
+            res = await self.session.get(url, timeout=20)
+            status = res.status_code
+            text = res.text
 
             if status == 200:
                 return {
@@ -306,47 +250,20 @@ class UPSTracker:
             return {"success": False, "error_type": cat, "message": msg, "retrieval_date": retrieval_date}
 
 
-class DHLTracker:
+class DHLTracker(BaseHermesTracker):
     """DHL Express Privacy Tracker."""
-    def __init__(self, config_path: str = "config_hermes.json", use_tor: bool = False):
-        self.config = resolve_hermes_config(config_path)
-        self.use_tor = use_tor
-        self.playwright = None
-        self.browser: Optional[Browser] = None
-        self.context: Optional[BrowserContext] = None
-
-    async def start(self):
-        self.playwright = await async_playwright().start()
-        context_args = {}
-        if self.use_tor:
-            context_args["proxy"] = {"server": self.config.get("tor_proxy", "socks5://127.0.0.1:9050")}
-
-        try:
-            ua = UserAgent(fallback=self.config.get("user_agent_fallback")).random
-        except Exception:
-            ua = self.config.get("user_agent_fallback")
-        context_args["user_agent"] = ua
-
-        self.browser = await self.playwright.firefox.launch(headless=True)
-        self.context = await self.browser.new_context(**context_args)
-
-    async def stop(self):
-        if self.context:
-            await self.context.close()
-        if self.browser:
-            await self.browser.close()
-        if self.playwright:
-            await self.playwright.stop()
-
     async def track_parcel(self, tracking_code: str) -> Dict[str, Any]:
+        if not self.session:
+            await self.start()
+
         retrieval_date = datetime.date.today().isoformat()
         clean_code = tracking_code.strip()
         url = f"https://www.dhl.com/utapi/v1/shipments?trackingNumber={clean_code}"
 
         try:
-            res = await self.context.request.get(url, timeout=20000)
-            status = res.status
-            text = await res.text()
+            res = await self.session.get(url, timeout=20)
+            status = res.status_code
+            text = res.text
 
             if status == 200:
                 return {

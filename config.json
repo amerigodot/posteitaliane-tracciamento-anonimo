@@ -20,8 +20,8 @@
     "user_agent_fallback": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     "inpost_url": "https://api-shipx-it.easypack24.net/v1/tracking",
     "inpost_fallback_url": "https://api-shipx-pl.easypack24.net/v1/tracking",
-    "brt_url": "https://vas.brt.it/vas/sped_det_show.hsm?chisono",
-    "brt_fallback_url": "https://vas.brt.it/vas/sped_det_show.hsm?nspediz",
+    "brt_url": "https://vas.brt.it/vas/sped_det_show.hsm?nspediz",
+    "brt_fallback_url": "https://vas.brt.it/vas/sped_det_show.hsm?chisono",
     "gls_url": "https://gls-group.com/app/service/open/rest/IT/it/rstt030",
     "gls_fallback_url": "https://gls-group.com/app/service/open/rest/GROUP/en/rstt028"
 }
