@@ -1,5 +1,5 @@
-# Poseidon - Privacy-Preserving Poste Italiane Tracker
-# Poseidon - Tracciamento Poste Italiane Preservando la Privacy
+# Poseidon & HERMES - Untraceable Parcel Intelligence Engine
+> **Privacy-Preserving Parcel Tracking for IT & US Shipping Carriers**
 
 [English](#english) | [Italiano](#italiano)
 
@@ -8,212 +8,112 @@
 <a name="english"></a>
 ## 🇺🇸 English
 
-**Poseidon** is a CLI tool designed to track parcels from **Poste Italiane** with maximum privacy and resilience. It mimics a real browser to bypass anti-bot protections and requires **no API keys or contracts**.
+**Poseidon & HERMES** are zero-dependency, local-first parcel intelligence applications engineered for total privacy. They render web pages, query carrier REST APIs, and mimic authentic browser sessions with **no central servers, no accounts, no API keys, and no telemetry**.
 
-### Features
+### 🌟 Key Features & Product Editions
 
--   **Browser Mimicry**: Uses [Playwright](https://playwright.dev/) to render pages exactly like a standard user, bypassing simple bot detection.
--   **Tor Integration**: Optional SOCKS5 proxy support to route traffic through the Tor network for anonymity.
--   **Dynamic Configuration**: Selectors are stored in `config.json`, allowing you to fix the tool if Poste Italiane changes their site structure without touching the code.
--   **No Contracts**: Pure web scraping, no official API access needed.
+- 🛡️ **100% Local & Privacy-Preserving**: Runs completely on your machine. Your IP address and parcel numbers never pass through third-party servers.
+- 📦 **Dual Market Editions**:
+  - **Poseidon (IT Edition)**: Supports **Poste Italiane**, **InPost**, **BRT (Bartolini)**, and **GLS Italy**.
+  - **HERMES (US Market Edition)**: Supports **USPS (United States Postal Service)**, **FedEx**, **UPS (United Parcel Service)**, and **DHL Express**.
+- 🔍 **Smart Courier Auto-Detection**: Instant regex-based auto-recognition of tracking number formats (e.g. 24-digit InPost, 14-digit BRT, 18-char UPS `1Z...`, 10-digit DHL, 22-digit USPS).
+- 💻 **Cyberpunk Web GUI Dashboard**: Embedded dark-mode interactive web interface with glowing Speed-font ASCII terminal header, live carrier badge, Tor exit node IP badge, and visual timeline stepper.
+- 🚀 **1-Click Standalone Launchers**: Pre-compiled zero-dependency executables featuring 1-click double-click launchers (`Launch Poseidon.command`, `Launch Hermes.command`, `Launch Hermes.bat`) that automatically open your default browser with **0 macOS TCC permission popups**.
+- 🧅 **Built-in Tor Anonymity & Diagnostics**: Optional 1-click SOCKS5 proxy routing (`127.0.0.1:9050`). Features pre-flight exit node IP verification and automated diagnostic guidance if the local Tor service is offline.
+- 🛡️ **Embedded Config Resiliency**: Multi-candidate path resolver with in-memory fallback (`DEFAULT_CONFIG` / `DEFAULT_HERMES_CONFIG`) ensuring zero crashes even if external config files are moved or missing.
 
-### Installation
+---
 
-1.  **Install Dependencies**:
-    ```bash
-    pip install -r requirements.txt
-    ```
+### 🚀 Quick Start (Standalone Packages)
 
-2.  **Install Browsers**:
-    ```bash
-    playwright install firefox
-    ```
+No Python or browser installation required! Simply run the release bundle for your system:
 
+#### 1. Poseidon (IT Edition)
+- **Launch Web Dashboard**: Double-click `Launch Poseidon.command` (or run `./poseidon --web`).
+- **CLI Mode**: `./poseidon <TRACKING_CODE> [--tor]`
 
-### Detailed Setup (macOS)
+#### 2. HERMES (US Edition)
+- **Launch Web Dashboard**: Double-click `Launch Hermes.command` (macOS) / `Launch Hermes.bat` (Windows) / `Launch Hermes.sh` (Linux).
+- **CLI Mode**: `./hermes <US_TRACKING_CODE> [--tor]`
 
-#### 1. Install & Configure Tor
-To enable anonymous tracking, you must have Tor running as a background service.
+---
 
-**Install via Homebrew:**
+### 💻 Developer Installation & Setup
+
+1. **Install Dependencies**:
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+2. **Install Playwright Browser Driver**:
+   ```bash
+   playwright install firefox
+   ```
+
+3. **Run Web GUI Server**:
+   ```bash
+   # Poseidon IT Server (Port 8080)
+   python3 server.py --port 8080
+
+   # HERMES US Server (Port 8090)
+   python3 server_hermes.py --port 8090
+   ```
+
+4. **Run CLI Mode**:
+   ```bash
+   python3 main.py AN660399285 --tor
+   python3 main_hermes.py 1Z9999999999999999 --carrier ups
+   ```
+
+---
+
+### 🧅 Tor Integration & Troubleshooting
+
+To route tracking queries through the Tor network:
+
+1. **Start Local Tor Service**:
+   - **macOS**: `brew install tor && brew services start tor`
+   - **Windows / Linux**: Launch **Tor Browser** (opens SOCKS5 proxy on `127.0.0.1:9050` or `9150`) or run `sudo systemctl start tor`.
+
+2. **Verify Proxy**:
+   Tor listens on port `9050`. Poseidon & HERMES perform automated pre-flight checks against `check.torproject.org` to confirm exit node IP badges.
+
+---
+
+### 🛠️ Building Standalone Distribution Executables
+
+To package the project into zero-dependency release ZIPs with 1-click launchers:
+
 ```bash
-brew install tor
+# Build Poseidon IT Standalone
+python3 build_standalone.py
+
+# Build HERMES US Standalone
+python3 build_standalone_hermes.py
 ```
-
-**Configure Port:**
-Ensure Tor is listening on port 9050. Edit the configuration file:
-```bash
-# Intel Mac
-nano /usr/local/etc/tor/torcc
-# Apple Silicon (M1/M2/M3)
-nano /opt/homebrew/etc/tor/torcc
-```
-Add or uncomment:
-`SocksPort 9050`
-
-Restart the service:
-```bash
-brew services restart tor
-```
-
-**Verify Port 9050:**
-Tor defaults to opening a SOCKS5 proxy on port `9050`. You can verify it's listening:
-```bash
-lsof -i :9050
-```
-*If you see `tor` in the COMMAND column, you are ready.*
-
-#### 2. Clear Trace
-To maintain local privacy, delete your terminal command history after use so the tracking code isn't saved in your shell logs.
-
-```bash
-# Clear the history file and current session
-```bash
-# Purge the history for the current session (clean exit)
-history -p
-```
-
-### Usage
-
-#### Basic Tracking
-```bash
-python main.py <TRACKING_CODE>
-```
-*Supports Poste Italiane, InPost, BRT (Bartolini), and GLS Italy. The carrier is automatically detected based on the tracking code format (24-digit numeric for InPost, 14-digit numeric for BRT, alphanumeric starting with letters for GLS, otherwise Poste Italiane).*
-
-#### Explicit Carrier Selection
-You can force a specific carrier using the `--carrier` flag (`poste`, `inpost`, `brt`, `gls`, `auto`):
-```bash
-python main.py <TRACKING_CODE> --carrier brt
-python main.py <TRACKING_CODE> --carrier gls
-python main.py <TRACKING_CODE> --carrier inpost
-python main.py <TRACKING_CODE> --carrier poste
-```
-
-#### Anonymized Tracking (Requires Tor)
-Ensure Tor is running locally (default port 9050).
-```bash
-python main.py <TRACKING_CODE> --tor
-```
-
-### Configuration & Updates
-
-If Poste Italiane updates their website (e.g., changing HTML IDs or classes), the tool might fail. You can fix it by updating `config.json`:
-
-1.  Open the tracking page in your browser.
-2.  Inspect the input field and search button.
-3.  Update the `selectors` in `config.json` with the new CSS selectors.
+Output archives are saved to `dist/poseidon-mac-v2.5.zip` and `dist/hermes-mac-v1.0.zip`.
 
 ---
 
 <a name="italiano"></a>
 ## 🇮🇹 Italiano
 
-**Poseidon** è uno strumento CLI (a riga di comando) progettato per tracciare pacchi di **Poste Italiane** con la massima privacy e resilienza. Imita un browser reale per aggirare le protezioni anti-bot e **non richiede chiavi API o contratti**.
+**Poseidon & HERMES** sono applicazioni di tracciamento pacchi locali e prive di dipendenze, progettate per la massima privacy. Renderizzano pagine web, interrogano API REST dei corrieri e imitano sessioni di navigazione reali **senza server centrali, senza account, senza chiavi API e senza telemetria**.
 
-### Funzionalità
+### 🌟 Caratteristiche Principali
 
--   **Imitazione Browser**: Utilizza [Playwright](https://playwright.dev/) per renderizzare le pagine esattamente come farebbe un utente standard, aggirando i rilevamenti bot di base.
--   **Integrazione Tor**: Supporto opzionale per proxy SOCKS5 per instradare il traffico attraverso la rete Tor per l'anonimato.
--   **Configurazione Dinamica**: I selettori sono memorizzati in `config.json`, permettendoti di riparare lo strumento se Poste Italiane cambia la struttura del sito, senza toccare il codice.
--   **Nessun Contratto**: Puro web scraping, nessun accesso API ufficiale necessario.
-
-### Installazione
-
-1.  **Installare le Dipendenze**:
-    ```bash
-    pip install -r requirements.txt
-    ```
-
-2.  **Installare i Browser**:
-    ```bash
-    playwright install firefox
-    ```
-
-
-### Configurazione Dettagliata (macOS)
-
-#### 1. Installare e Configurare Tor
-Per abilitare il tracciamento anonimo, Tor deve essere attivo in background.
-
-**Installare via Homebrew:**
-```bash
-brew install tor
-```
-
-**Configurare la Porta:**
-Assicurati che Tor sia in ascolto sulla porta 9050. Modifica il file di configurazione:
-```bash
-# Intel Mac
-nano /usr/local/etc/tor/torcc
-# Apple Silicon (M1/M2/M3)
-nano /opt/homebrew/etc/tor/torcc
-```
-Aggiungi o decommenta:
-`SocksPort 9050`
-
-Riavvia il servizio:
-```bash
-brew services restart tor
-```
-
-**Verificare la Porta 9050:**
-Tor apre di default un proxy SOCKS5 sulla porta `9050`. Puoi verificare che sia in ascolto con:
-```bash
-lsof -i :9050
-```
-*Se vedi `tor` nella colonna COMMAND, sei pronto.*
-
-#### 2. Cancellare le Tracce
-Per mantenere la privacy locale, cancella la cronologia del terminale dopo l'uso, così il codice di tracciamento non rimane nei log.
-
-```bash
-# Pulisci il file cronologia e la sessione corrente
-```bash
-# Epurare la cronologia della sessione corrente (uscita pulita)
-history -p
-```
-
-### Utilizzo
-
-#### Tracciamento Base
-```bash
-python main.py <CODICE_TRACCIAMENTO>
-```
-*Supporta Poste Italiane, InPost, BRT (Bartolini) e GLS Italy. Il corriere viene rilevato automaticamente in base al formato (codice numerico a 24 cifre per InPost, 14 cifre per BRT, alfanumerico con lettere per GLS, altrimenti Poste Italiane).*
-
-#### Selezione Esplicita del Corriere
-Puoi forzare un corriere specifico utilizzando il flag `--carrier` (`poste`, `inpost`, `brt`, `gls`, `auto`):
-```bash
-python main.py <CODICE_TRACCIAMENTO> --carrier brt
-python main.py <CODICE_TRACCIAMENTO> --carrier gls
-python main.py <CODICE_TRACCIAMENTO> --carrier inpost
-python main.py <CODICE_TRACCIAMENTO> --carrier poste
-```
-
-#### Tracciamento Anonimo (Richiede Tor)
-Assicurati che Tor sia in esecuzione localmente (porta predefinita 9050).
-```bash
-python main.py <CODICE_TRACCIAMENTO> --tor
-```
-
-### Configurazione & Aggiornamenti
-
-Se Poste Italiane aggiorna il sito web (es. cambiando ID HTML o classi), lo strumento potrebbe smettere di funzionare. Puoi sistemarlo aggiornando `config.json`:
-
-1.  Apri la pagina di tracciamento nel tuo browser.
-2.  Ispeziona il campo di input e il pulsante di ricerca.
-3.  Aggiorna i `selectors` in `config.json` con i nuovi selettori CSS.
+- 🛡️ **100% Locale e Riservato**: Esecuzione completamente locale sul tuo computer. Il tuo indirizzo IP e i codici di tracciamento non passano mai da server terzi.
+- 📦 **Edizioni di Mercato**:
+  - **Poseidon (Edizione IT)**: Supporta **Poste Italiane**, **InPost**, **BRT (Bartolini)** e **GLS Italy**.
+  - **HERMES (Edizione USA)**: Supporta **USPS**, **FedEx**, **UPS** e **DHL Express**.
+- 🔍 **Rilevamento Automatico Corriere**: Riconoscimento istantaneo basato su regex per tutti i formati (es. 24 cifre InPost, 14 cifre BRT, 18 caratteri UPS `1Z...`, 10 cifre DHL, 22 cifre USPS).
+- 💻 **Dashboard Web Cyberpunk**: Interfaccia web interattiva in dark-mode con intestazione ASCII in font Speed, badge corriere dal vivo, verifica IP nodo di uscita Tor e cronologia visuale a fasi.
+- 🚀 **Lanciatori Standalone 1-Click**: Eseguibili pre-compilati senza dipendenze dotati di lanciatori con doppio clic (`Launch Poseidon.command`, `Launch Hermes.command`) che aprono automaticamente il browser predefinito **senza popup di autorizzazione TCC su macOS**.
+- 🧅 **Anonimato Tor Integrato**: Instradamento proxy SOCKS5 opzionale (`127.0.0.1:9050`) con verifica dell'IP del nodo di uscita e diagnostica automatica in caso di servizio Tor offline.
 
 ---
 
-## Privacy Notes / Note sulla Privacy
+## ⚖️ Disclaimer
 
--   **Tor**: Using/Usando `--tor` routes traffic through `127.0.0.1:9050`. Ensure your local Tor service is active.
--   **Fingerprinting**: The tool uses a generic User-Agent to blend in. / Lo strumento usa uno User-Agent generico per confondersi nel traffico.
--   **Logs**: Minimal internal logging. Errors are displayed in the console. / Log interni minimi. Gli errori sono mostrati nella console.
-
-## Disclaimer
-
-This tool is for educational and personal use only. Use responsibly and respect the service provider's terms of use.
-Questo strumento è solo per uso educativo e personale. Usalo responsabilmente e rispetta i termini d'uso del fornitore del servizio.
+This tool is designed for personal privacy preservation and security research. Use responsibly in compliance with carrier terms of service.
+Questo strumento è progettato per la tutela della privacy personale e la ricerca sulla sicurezza. Utilizzare responsabilmente nel rispetto dei termini di servizio dei corrieri.

@@ -47,3 +47,6 @@ debug_*.png
 debug_screenshot.png
 *.log
 *.spec
+
+# Marketplace commercial info
+MARKETPLACE.md
