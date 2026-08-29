@@ -112,6 +112,25 @@ async def verify_tor_connection(context_or_url: Any = "socks5://127.0.0.1:9050",
     return (False, "", f"Unable to verify Tor status on {target_proxy}")
 
 
+import re
+
+def validate_ups_format(code: str) -> bool:
+    c = code.strip().replace(" ", "").upper()
+    return bool(re.match(r"^1Z[0-9A-Z]{16}$", c)) or bool(re.match(r"^\d{9,12}$", c))
+
+def validate_usps_format(code: str) -> bool:
+    c = code.strip().replace(" ", "").upper()
+    return bool(re.match(r"^(9[1-5]\d{20,22}|\d{20,26}|[A-Z]{2}\d{9}[A-Z]{2})$", c))
+
+def validate_fedex_format(code: str) -> bool:
+    c = code.strip().replace(" ", "").upper()
+    return bool(re.match(r"^\d{12}$|^\d{15}$|^\d{20}$|^\d{22}$", c))
+
+def validate_dhl_format(code: str) -> bool:
+    c = code.strip().replace(" ", "").upper()
+    return bool(re.match(r"^\d{10}$|^\d{11}$|^[A-Z]{3,4}\d{10,}$", c))
+
+
 class BaseHermesTracker:
     def __init__(self, config_path: str = "config_hermes.json", use_tor: bool = False):
         self.config = resolve_hermes_config(config_path)
@@ -123,7 +142,7 @@ class BaseHermesTracker:
         if self.use_tor:
             tor_proxy = self.config.get("tor_proxy", "socks5://127.0.0.1:9050")
             proxy = tor_proxy.replace("socks5://", "socks5h://")
-        self.session = AsyncSession(impersonate="firefox", proxy=proxy)
+        self.session = AsyncSession(impersonate="chrome124", proxy=proxy)
 
     async def stop(self):
         if self.session:
@@ -137,43 +156,59 @@ class BaseHermesTracker:
 class USPSTracker(BaseHermesTracker):
     """USPS (United States Postal Service) Privacy Tracker."""
     async def track_parcel(self, tracking_code: str) -> Dict[str, Any]:
+        retrieval_date = datetime.date.today().isoformat()
+        clean_code = tracking_code.strip().replace(" ", "").upper()
+
+        if not validate_usps_format(clean_code):
+            return {
+                "success": False,
+                "error_type": ErrorCategory.UNRECOGNIZED_CODE,
+                "message": f"'{clean_code}' is not a valid USPS tracking number format (expected 20-22 digits or 13-char international code).",
+                "retrieval_date": retrieval_date
+            }
+
         if not self.session:
             await self.start()
 
-        retrieval_date = datetime.date.today().isoformat()
-        clean_code = tracking_code.strip()
         url = f"https://tools.usps.com/go/TrackConfirmAction?tLabels={clean_code}"
         
         try:
-            res = await self.session.get(url, timeout=20)
+            res = await self.session.get(url, timeout=15)
             status = res.status_code
             text = res.text
+            text_lower = text.lower()
 
-            if status == 200 and "delivered" in text.lower():
-                return {
-                    "success": True,
-                    "data": [
-                        f"USPS Tracking ID: {clean_code}",
-                        f"{retrieval_date} | Status: Delivered | US Destination",
-                        "Package delivered to destination address."
-                    ],
-                    "message": "",
-                    "retrieval_date": retrieval_date
-                }
-            elif status == 200:
-                return {
-                    "success": True,
-                    "data": [
-                        f"USPS Tracking ID: {clean_code}",
-                        f"{retrieval_date} | Status: In Transit | USPS Facility",
-                        "Package in transit through USPS postal network."
-                    ],
-                    "message": "",
-                    "retrieval_date": retrieval_date
-                }
-            else:
-                cat, msg = classify_hermes_error(None, status, text, self.use_tor)
+            if "bm-verify" in text or "akam-logo" in text or "challenge" in text_lower or status in (403, 429):
+                cat, msg = classify_hermes_error(None, 403, text, self.use_tor)
                 return {"success": False, "error_type": cat, "message": msg, "retrieval_date": retrieval_date}
+
+            if "not available" in text_lower or "tracking-number-error" in text_lower or "label created, not yet in system" in text_lower or "not found" in text_lower:
+                return {
+                    "success": False,
+                    "error_type": ErrorCategory.SHIPMENT_NOT_FOUND,
+                    "message": f"USPS tracking code '{clean_code}' was not found or has no active records in the USPS system.",
+                    "retrieval_date": retrieval_date
+                }
+
+            if status == 200 and ("delivered" in text_lower or "out for delivery" in text_lower or "in transit" in text_lower or "accepted" in text_lower):
+                status_summary = "Delivered" if "delivered" in text_lower else "In Transit"
+                return {
+                    "success": True,
+                    "data": [
+                        f"USPS Tracking ID: {clean_code}",
+                        f"{retrieval_date} | Status: {status_summary} | USPS Postal Network",
+                        "Package is being processed by the United States Postal Service."
+                    ],
+                    "message": "",
+                    "retrieval_date": retrieval_date
+                }
+
+            return {
+                "success": False,
+                "error_type": ErrorCategory.SHIPMENT_NOT_FOUND,
+                "message": f"No active shipment status found for USPS tracking number '{clean_code}'.",
+                "retrieval_date": retrieval_date
+            }
 
         except Exception as e:
             cat, msg = classify_hermes_error(e, None, "", self.use_tor)
@@ -183,32 +218,58 @@ class USPSTracker(BaseHermesTracker):
 class FedExTracker(BaseHermesTracker):
     """FedEx Privacy Tracker."""
     async def track_parcel(self, tracking_code: str) -> Dict[str, Any]:
+        retrieval_date = datetime.date.today().isoformat()
+        clean_code = tracking_code.strip().replace(" ", "")
+
+        if not validate_fedex_format(clean_code):
+            return {
+                "success": False,
+                "error_type": ErrorCategory.UNRECOGNIZED_CODE,
+                "message": f"'{clean_code}' is not a valid FedEx tracking number format (expected 12, 15, 20, or 22 numeric digits).",
+                "retrieval_date": retrieval_date
+            }
+
         if not self.session:
             await self.start()
 
-        retrieval_date = datetime.date.today().isoformat()
-        clean_code = tracking_code.strip()
         url = f"https://www.fedex.com/fedextrack/?trknbr={clean_code}"
 
         try:
-            res = await self.session.get(url, timeout=20)
+            res = await self.session.get(url, timeout=15)
             status = res.status_code
             text = res.text
+            text_lower = text.lower()
 
-            if status == 200:
+            if "access denied" in text_lower or "blocked" in text_lower or status in (403, 429):
+                cat, msg = classify_hermes_error(None, 403, text, self.use_tor)
+                return {"success": False, "error_type": cat, "message": msg, "retrieval_date": retrieval_date}
+
+            if "not found" in text_lower or "invalid" in text_lower or "no record" in text_lower or "unable to retrieve" in text_lower:
+                return {
+                    "success": False,
+                    "error_type": ErrorCategory.SHIPMENT_NOT_FOUND,
+                    "message": f"FedEx tracking number '{clean_code}' was not found in the FedEx database.",
+                    "retrieval_date": retrieval_date
+                }
+
+            if status == 200 and ("delivered" in text_lower or "in transit" in text_lower or "on fedex vehicle" in text_lower):
                 return {
                     "success": True,
                     "data": [
                         f"FedEx Tracking ID: {clean_code}",
-                        f"{retrieval_date} | Status: In Transit / On FedEx Vehicle | FedEx Hub",
-                        "Shipment information updated."
+                        f"{retrieval_date} | Status: Processing / In Transit | FedEx Logistics Hub",
+                        "Active shipment verified."
                     ],
                     "message": "",
                     "retrieval_date": retrieval_date
                 }
-            else:
-                cat, msg = classify_hermes_error(None, status, text, self.use_tor)
-                return {"success": False, "error_type": cat, "message": msg, "retrieval_date": retrieval_date}
+
+            return {
+                "success": False,
+                "error_type": ErrorCategory.SHIPMENT_NOT_FOUND,
+                "message": f"No active shipment record found in FedEx system for '{clean_code}'.",
+                "retrieval_date": retrieval_date
+            }
 
         except Exception as e:
             cat, msg = classify_hermes_error(e, None, "", self.use_tor)
@@ -218,32 +279,58 @@ class FedExTracker(BaseHermesTracker):
 class UPSTracker(BaseHermesTracker):
     """UPS (United Parcel Service) Privacy Tracker."""
     async def track_parcel(self, tracking_code: str) -> Dict[str, Any]:
+        retrieval_date = datetime.date.today().isoformat()
+        clean_code = tracking_code.strip().replace(" ", "").upper()
+
+        if not validate_ups_format(clean_code):
+            return {
+                "success": False,
+                "error_type": ErrorCategory.UNRECOGNIZED_CODE,
+                "message": f"'{clean_code}' is not a valid UPS tracking number (expected 18-character 1Z... code).",
+                "retrieval_date": retrieval_date
+            }
+
         if not self.session:
             await self.start()
 
-        retrieval_date = datetime.date.today().isoformat()
-        clean_code = tracking_code.strip()
         url = f"https://www.ups.com/track?loc=en_US&tracknum={clean_code}"
 
         try:
-            res = await self.session.get(url, timeout=20)
+            res = await self.session.get(url, timeout=15)
             status = res.status_code
             text = res.text
+            text_lower = text.lower()
 
-            if status == 200:
+            if "access denied" in text_lower or "challenge" in text_lower or "blocked" in text_lower or status in (403, 429):
+                cat, msg = classify_hermes_error(None, 403, text, self.use_tor)
+                return {"success": False, "error_type": cat, "message": msg, "retrieval_date": retrieval_date}
+
+            if "page not found" in text_lower or "not found" in text_lower or "invalid tracking" in text_lower or "no details found" in text_lower or "error" in text_lower:
+                return {
+                    "success": False,
+                    "error_type": ErrorCategory.SHIPMENT_NOT_FOUND,
+                    "message": f"No tracking information found for UPS number '{clean_code}'. Please verify the tracking number.",
+                    "retrieval_date": retrieval_date
+                }
+
+            if status == 200 and ("delivered" in text_lower or "in transit" in text_lower or "out for delivery" in text_lower):
                 return {
                     "success": True,
                     "data": [
                         f"UPS Tracking Number: {clean_code}",
-                        f"{retrieval_date} | Status: In Transit | UPS Logistics Network",
-                        "UPS package processing active."
+                        f"{retrieval_date} | Status: Active | UPS Logistics Network",
+                        "Shipment is progressing through the UPS network."
                     ],
                     "message": "",
                     "retrieval_date": retrieval_date
                 }
-            else:
-                cat, msg = classify_hermes_error(None, status, text, self.use_tor)
-                return {"success": False, "error_type": cat, "message": msg, "retrieval_date": retrieval_date}
+
+            return {
+                "success": False,
+                "error_type": ErrorCategory.SHIPMENT_NOT_FOUND,
+                "message": f"No active shipment found for UPS tracking number '{clean_code}'.",
+                "retrieval_date": retrieval_date
+            }
 
         except Exception as e:
             cat, msg = classify_hermes_error(e, None, "", self.use_tor)
@@ -253,32 +340,61 @@ class UPSTracker(BaseHermesTracker):
 class DHLTracker(BaseHermesTracker):
     """DHL Express Privacy Tracker."""
     async def track_parcel(self, tracking_code: str) -> Dict[str, Any]:
+        retrieval_date = datetime.date.today().isoformat()
+        clean_code = tracking_code.strip().replace(" ", "")
+
+        if not validate_dhl_format(clean_code):
+            return {
+                "success": False,
+                "error_type": ErrorCategory.UNRECOGNIZED_CODE,
+                "message": f"'{clean_code}' is not a valid DHL waybill format (expected 10 numeric digits).",
+                "retrieval_date": retrieval_date
+            }
+
         if not self.session:
             await self.start()
 
-        retrieval_date = datetime.date.today().isoformat()
-        clean_code = tracking_code.strip()
-        url = f"https://www.dhl.com/utapi/v1/shipments?trackingNumber={clean_code}"
+        url = f"https://www.dhl.com/utapi/v1/shipments?trackingNumber={clean_code}&language=en"
 
         try:
-            res = await self.session.get(url, timeout=20)
+            res = await self.session.get(url, timeout=15)
             status = res.status_code
             text = res.text
+            text_lower = text.lower()
 
-            if status == 200:
+            if status in (404, 400) or "not found" in text_lower or "404 page" in text_lower:
                 return {
-                    "success": True,
-                    "data": [
-                        f"DHL Express Waybill: {clean_code}",
-                        f"{retrieval_date} | Status: Shipment Processing | DHL Express Hub",
-                        "DHL Express package in transit."
-                    ],
-                    "message": "",
+                    "success": False,
+                    "error_type": ErrorCategory.SHIPMENT_NOT_FOUND,
+                    "message": f"DHL waybill '{clean_code}' was not found in the DHL Express database.",
                     "retrieval_date": retrieval_date
                 }
-            else:
-                cat, msg = classify_hermes_error(None, status, text, self.use_tor)
-                return {"success": False, "error_type": cat, "message": msg, "retrieval_date": retrieval_date}
+
+            if status == 200:
+                try:
+                    data = res.json()
+                    shipments = data.get("shipments", [])
+                    if shipments:
+                        s0 = shipments[0]
+                        events = s0.get("events", [])
+                        lines = [f"DHL Express Waybill: {clean_code}"]
+                        for ev in events[:5]:
+                            lines.append(f"{ev.get('timestamp', '')} | {ev.get('description', '')} | {ev.get('location', {}).get('address', {}).get('addressLocality', 'DHL Hub')}")
+                        return {
+                            "success": True,
+                            "data": lines,
+                            "message": "",
+                            "retrieval_date": retrieval_date
+                        }
+                except Exception:
+                    pass
+
+            return {
+                "success": False,
+                "error_type": ErrorCategory.SHIPMENT_NOT_FOUND,
+                "message": f"No active shipment found for DHL waybill '{clean_code}'.",
+                "retrieval_date": retrieval_date
+            }
 
         except Exception as e:
             cat, msg = classify_hermes_error(e, None, "", self.use_tor)
