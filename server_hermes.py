@@ -44,8 +44,9 @@ def detect_us_carrier(code: str) -> str:
 import time
 import threading
 
-LAST_HEARTBEAT_TIME = 0
+LAST_HEARTBEAT_TIME = 0.0
 TRIGGER_SHUTDOWN = False
+SHUTDOWN_REQUEST_TIME = 0.0
 
 class HermesRequestHandler(BaseHTTPRequestHandler):
     def do_HEAD(self):
@@ -69,15 +70,17 @@ class HermesRequestHandler(BaseHTTPRequestHandler):
             self.send_error(404, "File Not Found")
 
     def do_POST(self):
-        global LAST_HEARTBEAT_TIME, TRIGGER_SHUTDOWN
+        global LAST_HEARTBEAT_TIME, TRIGGER_SHUTDOWN, SHUTDOWN_REQUEST_TIME
         parsed_url = urllib.parse.urlparse(self.path)
         path = parsed_url.path
 
         if path == "/api/heartbeat":
             LAST_HEARTBEAT_TIME = time.time()
+            TRIGGER_SHUTDOWN = False  # Reset any pending shutdown on heartbeat
             self.send_json({"status": "alive"})
         elif path == "/api/shutdown":
             TRIGGER_SHUTDOWN = True
+            SHUTDOWN_REQUEST_TIME = time.time()
             self.send_json({"status": "shutting_down"})
         else:
             self.send_error(404, "Not Found")
@@ -225,9 +228,14 @@ def run_hermes_server(host="127.0.0.1", port=8090, open_browser=True):
         time.sleep(10)  # Grace period for browser launch
         while True:
             time.sleep(2)
-            global LAST_HEARTBEAT_TIME, TRIGGER_SHUTDOWN
-            if TRIGGER_SHUTDOWN or (LAST_HEARTBEAT_TIME > 0 and time.time() - LAST_HEARTBEAT_TIME > 8):
+            global LAST_HEARTBEAT_TIME, TRIGGER_SHUTDOWN, SHUTDOWN_REQUEST_TIME
+            now = time.time()
+            if TRIGGER_SHUTDOWN and (now - SHUTDOWN_REQUEST_TIME > 4):
                 print("\n[Auto-Arrest] Browser tab closed. Terminating server process cleanly...")
+                shutdown_handler()
+                break
+            elif LAST_HEARTBEAT_TIME > 0 and (now - LAST_HEARTBEAT_TIME > 35):
+                print("\n[Auto-Arrest] Inactivity timeout (tab closed). Terminating server process cleanly...")
                 shutdown_handler()
                 break
 

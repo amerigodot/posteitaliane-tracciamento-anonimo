@@ -99,6 +99,10 @@ def build_standalone():
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 cd "$DIR"
 
+# Automatically bypass macOS Gatekeeper Quarantine from downloaded zip
+xattr -dr com.apple.quarantine "$DIR" 2>/dev/null || true
+chmod -R +x "$DIR" 2>/dev/null || true
+
 echo "======================================================="
 echo "  🌊 Launching Poseidon Privacy Tracker Web GUI...    "
 echo "======================================================="

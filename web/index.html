@@ -769,15 +769,21 @@ _  ____// /_/ /____/ /_  /___  __/ /  _  /_/ // /_/ /_  /|  /
         renderHistory();
 
         // Auto-arrest: Heartbeat ping every 3 seconds
-        setInterval(() => {
-            fetch('/api/heartbeat', { method: 'POST' }).catch(() => {});
-        }, 3000);
-        fetch('/api/heartbeat', { method: 'POST' }).catch(() => {});
+        const pingHeartbeat = () => { fetch('/api/heartbeat', { method: 'POST' }).catch(() => {}); };
+        setInterval(pingHeartbeat, 3000);
+        pingHeartbeat();
 
-        // Instant process arrest when tab/window is closed
-        const notifyShutdown = () => { navigator.sendBeacon('/api/shutdown'); };
-        window.addEventListener('pagehide', notifyShutdown);
-        window.addEventListener('beforeunload', notifyShutdown);
+        // Immediately ping when user un-minimizes, switches desktop space, or returns to tab
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                pingHeartbeat();
+            }
+        });
+
+        // Notify shutdown on tab/window close
+        window.addEventListener('beforeunload', () => {
+            navigator.sendBeacon('/api/shutdown');
+        });
     </script>
 </body>
 </html>
