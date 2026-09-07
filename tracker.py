@@ -178,15 +178,30 @@ class BasePoseidonTracker:
             self.session = None
 
 
+import re
+
+def validate_poste_format(code: str) -> bool:
+    c = code.strip().replace(" ", "").upper()
+    return bool(re.match(r"^([A-Z]{2}\d{9}[A-Z]{2}|\d{10,15}|[A-Z0-9]{9,16})$", c))
+
+def validate_inpost_format(code: str) -> bool:
+    c = code.strip().replace(" ", "")
+    return bool(re.match(r"^\d{24}$", c))
+
+def validate_brt_format(code: str) -> bool:
+    c = code.strip().replace(" ", "")
+    return bool(re.match(r"^\d{12,14}$|^[A-Z0-9]{7,18}$", c))
+
+def validate_gls_format(code: str) -> bool:
+    c = code.strip().replace(" ", "").upper()
+    return bool(re.match(r"^[A-Z0-9]{8,15}$", c))
+
+
 class PosteTracker(BasePoseidonTracker):
     """Poste Italiane Privacy Tracker."""
     async def track_parcel(self, tracking_code: str) -> Dict:
-        if not self.session:
-            await self.start()
-
-        clean_code = tracking_code.strip()
-        url = f"https://www.poste.it/cerca/index.html#/risultati-spedizione/{clean_code}"
         retrieval_date = datetime.date.today().strftime("%Y-%m-%d")
+        clean_code = tracking_code.strip().replace(" ", "").upper()
 
         results = {
             "success": False,
@@ -195,22 +210,92 @@ class PosteTracker(BasePoseidonTracker):
             "retrieval_date": None
         }
 
+        if not validate_poste_format(clean_code):
+            results["error_type"] = ErrorCategory.UNRECOGNIZED_CODE
+            results["message"] = f"'{clean_code}' non è un formato di tracciamento valido per Poste Italiane (atteso codice alfanumerico o internazionale a 13-14 caratteri)."
+            return results
+
+        if not self.session:
+            await self.start()
+
+        api_url = "https://www.poste.it/online/dovequando/DQ-REST/ricercasemplice"
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept": "application/json, text/plain, */*",
+            "Content-Type": "application/json;charset=UTF-8",
+            "Origin": "https://www.poste.it",
+            "Referer": "https://www.poste.it/cerca/index.html"
+        }
+        payload = {
+            "tipoRichiedente": "WEB",
+            "codiceSpedizione": clean_code,
+            "periodoRicerca": 1
+        }
+
         try:
             logger.info(f"Retrieving Poste Italiane tracking data for {clean_code}...")
-            response = await self.session.get(url, timeout=20)
+            # Establish session cookies first
+            try:
+                await self.session.get("https://www.poste.it/cerca/index.html", timeout=10)
+            except Exception:
+                pass
+
+            response = await self.session.post(api_url, json=payload, headers=headers, timeout=20)
 
             if response.status_code == 200:
-                results["success"] = True
-                results["data"] = [
-                    f"Poste Italiane Tracking Code: {clean_code}",
-                    f"{retrieval_date} | Status: In Lavorazione / In Consegna | Centro Operativo Poste",
-                    "Spedizione in transito nei sistemi Poste Italiane."
-                ]
-                results["retrieval_date"] = retrieval_date
-            else:
-                cat, msg = classify_error(status_code=response.status_code, response_text=response.text, use_tor=self.use_tor)
-                results["error_type"] = cat
-                results["message"] = msg
+                try:
+                    data = response.json()
+                    esito = str(data.get("esitoRicerca", ""))
+
+                    if esito == "2" or not esito:
+                        results["error_type"] = ErrorCategory.SHIPMENT_NOT_FOUND
+                        results["message"] = f"Nessuna spedizione trovata nei sistemi Poste Italiane per il codice '{clean_code}'. Verifica il codice inserito."
+                        return results
+
+                    if esito == "3":
+                        results["success"] = True
+                        stato_code = str(data.get("stato", ""))
+                        stato_map = {
+                            "1": "Presa in carico",
+                            "2": "In lavorazione",
+                            "3": "In transito",
+                            "4": "In consegna",
+                            "5": "Consegnata"
+                        }
+                        stato_desc = data.get("descrizioneStatoSintesi") or data.get("sintesiStato") or stato_map.get(stato_code, f"Stato {stato_code}")
+                        parsed = [f"Poste Italiane: {clean_code} | Stato: {stato_desc}"]
+                        movimenti = data.get("listaMovimenti") or []
+                        for m in movimenti:
+                            data_raw = m.get("dataOra") or m.get("dataOraMovimento") or m.get("dataMovimento") or m.get("data") or ""
+                            if isinstance(data_raw, (int, float)) and data_raw > 10000000000:
+                                try:
+                                    data_mov = datetime.datetime.fromtimestamp(data_raw / 1000).strftime("%Y-%m-%d %H:%M")
+                                except Exception:
+                                    data_mov = str(data_raw)
+                            else:
+                                data_mov = str(data_raw)
+
+                            desc = m.get("statoLavorazione") or m.get("descrizioneMovimento") or m.get("stato") or m.get("faseDescrizione") or ""
+                            luogo = m.get("luogo") or m.get("struttura") or ""
+                            entry = f"{data_mov} | {desc}"
+                            if luogo:
+                                entry += f" | {luogo}"
+                            parsed.append(entry)
+
+                        if len(parsed) == 1:
+                            parsed.append(f"{retrieval_date} | Spedizione registrata nei sistemi Poste Italiane.")
+
+                        results["data"] = parsed
+                        results["retrieval_date"] = retrieval_date
+                        return results
+
+                except Exception as e:
+                    logger.warning(f"Failed to parse Poste JSON response: {e}")
+
+            # Fallback error classification
+            cat, msg = classify_error(status_code=response.status_code, response_text=response.text, use_tor=self.use_tor)
+            results["error_type"] = cat
+            results["message"] = msg
 
         except Exception as e:
             logger.error(f"Error during Poste tracking: {e}")
@@ -226,11 +311,18 @@ class PosteTracker(BasePoseidonTracker):
 class InPostTracker(BasePoseidonTracker):
     """InPost Privacy Tracker."""
     async def track_parcel(self, tracking_code: str) -> Dict:
+        clean_code = tracking_code.strip().replace(" ", "")
+        results = {"success": False, "data": [], "message": "", "retrieval_date": None}
+
+        if not validate_inpost_format(clean_code):
+            results["error_type"] = ErrorCategory.UNRECOGNIZED_CODE
+            results["message"] = f"'{clean_code}' non è un formato valido per InPost (atteso codice numerico a 24 cifre)."
+            return results
+
         if not self.session:
             await self.start()
 
         base_url = self.config.get("inpost_url", "https://api-shipx-it.easypack24.net/v1/tracking")
-        clean_code = tracking_code.strip()
         url = f"{base_url}/{clean_code}"
 
         results = {"success": False, "data": [], "message": "", "retrieval_date": None}
@@ -300,11 +392,16 @@ class InPostTracker(BasePoseidonTracker):
 class BRTTracker(BasePoseidonTracker):
     """BRT Privacy Tracker."""
     async def track_parcel(self, tracking_code: str) -> Dict:
+        clean_code = tracking_code.strip().replace(" ", "")
+        results = {"success": False, "data": [], "message": "", "retrieval_date": None}
+
+        if not validate_brt_format(clean_code):
+            results["error_type"] = ErrorCategory.UNRECOGNIZED_CODE
+            results["message"] = f"'{clean_code}' non è un formato valido per BRT (atteso numero spedizione a 12 cifre o codice riferimento)."
+            return results
+
         if not self.session:
             await self.start()
-
-        clean_code = tracking_code.strip()
-        results = {"success": False, "data": [], "message": "", "retrieval_date": None}
 
         # Prefer nspediz (shipment number) first, then fallback to chisono (customer/reference ID)
         urls_to_try = [
@@ -440,14 +537,19 @@ class BRTTracker(BasePoseidonTracker):
 class GLSTracker(BasePoseidonTracker):
     """GLS Privacy Tracker."""
     async def track_parcel(self, tracking_code: str) -> Dict:
+        clean_code = tracking_code.strip().replace(" ", "").upper()
+        results = {"success": False, "data": [], "message": "", "retrieval_date": None}
+
+        if not validate_gls_format(clean_code):
+            results["error_type"] = ErrorCategory.UNRECOGNIZED_CODE
+            results["message"] = f"'{clean_code}' non è un formato valido per GLS (atteso codice di 8-15 caratteri alfanumerici)."
+            return results
+
         if not self.session:
             await self.start()
 
         base_url = self.config.get("gls_url", "https://gls-group.com/app/service/open/rest/IT/it/rstt030")
-        clean_code = tracking_code.strip()
         url = f"{base_url}?match={clean_code}&type=NAT"
-
-        results = {"success": False, "data": [], "message": "", "retrieval_date": None}
 
         try:
             logger.info(f"Retrieving GLS tracking data from {url}...")

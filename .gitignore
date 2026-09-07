@@ -49,4 +49,4 @@ debug_screenshot.png
 *.spec
 
 # Marketplace commercial info
-MARKETPLACE.md
+MARKETPLACE*.md
