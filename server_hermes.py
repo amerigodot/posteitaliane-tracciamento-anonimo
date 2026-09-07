@@ -48,6 +48,10 @@ LAST_HEARTBEAT_TIME = 0.0
 TRIGGER_SHUTDOWN = False
 SHUTDOWN_REQUEST_TIME = 0.0
 
+def stop_server_process():
+    print("\n[Shutdown] Terminating server process cleanly...")
+    os._exit(0)
+
 class HermesRequestHandler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET()
@@ -81,7 +85,11 @@ class HermesRequestHandler(BaseHTTPRequestHandler):
         elif path == "/api/shutdown":
             TRIGGER_SHUTDOWN = True
             SHUTDOWN_REQUEST_TIME = time.time()
-            self.send_json({"status": "shutting_down"})
+            self.send_json({"status": "shutting_down", "message": "Server process is terminating cleanly."})
+            def _instant_exit():
+                time.sleep(0.3)
+                stop_server_process()
+            threading.Thread(target=_instant_exit, daemon=True).start()
         else:
             self.send_error(404, "Not Found")
 
@@ -207,6 +215,8 @@ def run_hermes_server(host="127.0.0.1", port=8090, open_browser=True):
     print(f"   {url}")
     if actual_port != port:
         print(f"   (Notice: Default port {port} in use, bound to {actual_port})")
+    print(f"   [Exit Options] Click 'Quit Application' in the browser,")
+    print(f"                  close the browser tab, or press Ctrl+C.")
     print(f"=======================================================\n")
     
     if open_browser:
@@ -217,25 +227,24 @@ def run_hermes_server(host="127.0.0.1", port=8090, open_browser=True):
 
     def shutdown_handler(signum=None, frame=None):
         print("\nShutting down Hermes Web Dashboard cleanly...")
-        threading.Thread(target=httpd.shutdown, daemon=True).start()
         try:
             httpd.server_close()
         except Exception:
             pass
-        sys.exit(0)
+        os._exit(0)
 
     def _auto_arrest_monitor():
-        time.sleep(10)  # Grace period for browser launch
+        time.sleep(8)  # Initial grace period for browser launch
         while True:
-            time.sleep(2)
+            time.sleep(1)
             global LAST_HEARTBEAT_TIME, TRIGGER_SHUTDOWN, SHUTDOWN_REQUEST_TIME
             now = time.time()
-            if TRIGGER_SHUTDOWN and (now - SHUTDOWN_REQUEST_TIME > 4):
+            if TRIGGER_SHUTDOWN and (now - SHUTDOWN_REQUEST_TIME > 0.8):
                 print("\n[Auto-Arrest] Browser tab closed. Terminating server process cleanly...")
                 shutdown_handler()
                 break
-            elif LAST_HEARTBEAT_TIME > 0 and (now - LAST_HEARTBEAT_TIME > 35):
-                print("\n[Auto-Arrest] Inactivity timeout (tab closed). Terminating server process cleanly...")
+            elif LAST_HEARTBEAT_TIME > 0 and (now - LAST_HEARTBEAT_TIME > 10):
+                print("\n[Auto-Arrest] Inactivity timeout (tab closed for 10s). Terminating server process cleanly...")
                 shutdown_handler()
                 break
 
