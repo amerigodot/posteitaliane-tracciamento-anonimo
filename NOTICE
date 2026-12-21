@@ -1,0 +1,32 @@
+Poseidon & HERMES — Untraceable Parcel Intelligence Engine
+Required Notice: Copyright 2026 Amerigo Di Maria (https://github.com/amerigodot)
+
+================================================================================
+1. Dual-Licensing Structure (Source Code vs. Commercial Standalone Binaries)
+================================================================================
+- Public Repository Source Code: Governed by the PolyForm Noncommercial License
+  1.0.0 (see LICENSE). Personal use, security research, and non-commercial
+  use are permitted; commercial resale, SaaS hosting, or commercial internal
+  business use of the source code without a commercial license is prohibited.
+- Pre-Compiled Standalone Desktop Packages (HERMES / Poseidon Marketplace
+  Editions, see MARKETPLACE.md): Offered separately by the copyright holder
+  (Amerigo Di Maria) under a Commercial Single-User End-User License Agreement
+  (EULA).
+
+================================================================================
+2. Third-Party Open-Source Runtime Notices (Standalone Distributions)
+================================================================================
+Standalone executable bundles incorporate unmodified third-party open-source
+components under their respective licenses:
+- PyInstaller: GPL-2.0-or-later WITH the PyInstaller Special Bootloader
+  Exception, which explicitly permits bundling and distributing proprietary and
+  commercial applications with unmodified PyInstaller bootloaders.
+- Microsoft Playwright: Apache License 2.0.
+- Mozilla Firefox Browser Runtime (when bundled via Playwright): Mozilla Public
+  License 2.0 (MPL-2.0). Source code for Mozilla Firefox is available from
+  https://hg.mozilla.org/mozilla-central/. 'Firefox' is a registered trademark
+  of the Mozilla Foundation; Poseidon and HERMES are independent products not
+  endorsed by or affiliated with Mozilla, USPS, FedEx, UPS, DHL, Poste Italiane,
+  InPost, BRT, or GLS.
+- Python Libraries: curl_cffi (MIT), rich (MIT), PySocks (BSD-3-Clause),
+  fake-useragent (Apache-2.0).
