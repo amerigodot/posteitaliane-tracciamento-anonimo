@@ -117,3 +117,10 @@ Output archives are saved to `dist/poseidon-mac-v2.5.zip` and `dist/hermes-mac-v
 
 This tool is designed for personal privacy preservation and security research. Use responsibly in compliance with carrier terms of service.
 Questo strumento è progettato per la tutela della privacy personale e la ricerca sulla sicurezza. Utilizzare responsabilmente nel rispetto dei termini di servizio dei corrieri.
+
+---
+
+## 📜 License & Commercial Distribution
+
+- **Source Code (Non-Commercial):** Licensed under the [PolyForm Noncommercial License 1.0.0](./LICENSE) (`PolyForm-Noncommercial-1.0.0`). Personal privacy preservation, academic study, and non-commercial security research are permitted.
+- **Commercial Single-User Desktop Editions (HERMES / Poseidon Standalone):** Commercial use and pre-built standalone distributions (`MARKETPLACE.md`) are governed separately by a Commercial Single-User License from Amerigo Di Maria. See [NOTICE](./NOTICE) for commercial licensing terms and bundled open-source runtime attributions (PyInstaller Bootloader Exception, Playwright Apache-2.0, Mozilla Firefox MPL-2.0).
